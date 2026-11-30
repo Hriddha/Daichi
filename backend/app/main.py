@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.database import Base, engine
 from app.models import user  # Registers User model before create_all
-from app.routers import auth
+from app.routers import auth, marketplace
 
 Base.metadata.create_all(bind=engine)
 
@@ -26,6 +26,11 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+
+
+Base.metadata.create_all(bind=engine)
+app.include_router(auth.router)
+app.include_router(marketplace.router)
 
 
 @app.get("/api/health")

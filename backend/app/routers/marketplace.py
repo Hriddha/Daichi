@@ -97,6 +97,33 @@ class ListingOut(BaseModel):
     bids: List[BidOut]
 
 
+
+# 1. Add a location column to ProduceListing (drop & recreate produce_listings once, or ALTER TABLE)
+class ProduceListing(Base):
+    __tablename__ = "produce_listings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    farmer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    crop_name = Column(String(120), nullable=False)
+    quantity_kg = Column(Numeric(10, 2), nullable=False)
+    asking_price_per_kg = Column(Numeric(10, 2), nullable=False)
+    harvest_date = Column(Date, nullable=False)
+    grade = Column(String(20), default="Grade A")
+    location = Column(String(150), nullable=True)  # <-- Stores detected current location
+    status = Column(String(20), default="Open")
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    bids = relationship("BuyerBid", back_populates="listing", cascade="all, delete-orphan")
+
+
+class ListingCreateRequest(Base):
+    crop_name: str = Field(..., min_length=2, max_length=120)
+    quantity_kg: float = Field(..., gt=0)
+    asking_price_per_kg: float = Field(..., gt=0)
+    harvest_date: date
+    grade: str = "Grade A"
+    location: Optional[str] = None
+
 # --- Auth Helper ---
 def get_current_user(
     authorization: Optional[str] = Header(None), db: Session = Depends(get_db)
@@ -226,6 +253,37 @@ def place_bid(
         offered_price_per_kg=float(bid.offered_price_per_kg),
         status=bid.status,
     )
+
+
+
+
+@router.post("/listings", response_model=ListingOut)
+def create_listing(
+    payload: ListingCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role != "farmer":
+        raise HTTPException(status_code=403, detail="Only farmers can publish produce listings.")
+
+    resolved_location = (payload.location or "").strip() or current_user.region_or_org or "Dhaka, Bangladesh"
+    if payload.location and payload.location.strip():
+        current_user.region_or_org = payload.location.strip()
+
+    listing = ProduceListing(
+        farmer_id=current_user.id,
+        crop_name=payload.crop_name.strip(),
+        quantity_kg=Decimal(str(payload.quantity_kg)),
+        asking_price_per_kg=Decimal(str(payload.asking_price_per_kg)),
+        harvest_date=payload.harvest_date,
+        grade=payload.grade,
+        location=resolved_location,
+        status="Open",
+    )
+    db.add(listing)
+    db.commit()
+    db.refresh(listing)
+
 
 
 @router.post("/bids/{bid_id}/accept")
