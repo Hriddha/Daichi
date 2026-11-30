@@ -16,6 +16,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Gavel,
+  LocateFixed,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -45,7 +46,7 @@ type Listing = {
 };
 
 type StoredUser = {
-  id: number;
+  id: number | string;
   full_name: string;
   email: string;
   role: "farmer" | "bidder";
@@ -76,6 +77,9 @@ export default function MarketplacePage() {
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
   const [language, setLanguage] = useState<"en" | "bn">("en");
 
+  const [currentLocation, setCurrentLocation] = useState("Dhaka, Bangladesh");
+  const [detectingLocation, setDetectingLocation] = useState(false);
+
   const [bidAmount, setBidAmount] = useState("");
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
@@ -96,6 +100,8 @@ export default function MarketplacePage() {
           noBids: "No offers yet",
           quantity: "Quantity",
           harvest: "Harvest date",
+          locationLabel: "Farm location (Current)",
+          detectGps: "Use Current GPS",
           aboveMarket: "Direct farm-gate rate",
           noFee: "0% Middleman fee",
           createTitle: "Create New Listing",
@@ -130,6 +136,8 @@ export default function MarketplacePage() {
           noBids: "এখনও কোনো দর নেই",
           quantity: "পরিমাণ",
           harvest: "ফসল তোলার তারিখ",
+          locationLabel: "বর্তমান অবস্থান",
+          detectGps: "বর্তমান লোকেশন নিন",
           aboveMarket: "সরাসরি খামার দর",
           noFee: "০% মধ্যস্বত্বভোগীর ফি",
           createTitle: "নতুন পণ্য যোগ করুন",
@@ -153,6 +161,40 @@ export default function MarketplacePage() {
           emptyMarket: "এখনও কোনো পণ্য নেই। কৃষকরা উপরে নতুন পণ্য যোগ করতে পারবেন।",
         };
 
+  const detectCurrentLocation = useCallback(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) return;
+    setDetectingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+          );
+          const geo = await res.json();
+          const area =
+            geo?.address?.suburb ||
+            geo?.address?.city_district ||
+            geo?.address?.city ||
+            geo?.address?.town ||
+            geo?.address?.district ||
+            "Dhaka";
+          const country = geo?.address?.country || "Bangladesh";
+          setCurrentLocation(`${area}, ${country}`);
+        } catch {
+          setCurrentLocation("Dhaka, Bangladesh");
+        } finally {
+          setDetectingLocation(false);
+        }
+      },
+      () => {
+        setCurrentLocation("Dhaka, Bangladesh");
+        setDetectingLocation(false);
+      },
+      { timeout: 8000 }
+    );
+  }, []);
+
   const fetchListings = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/api/marketplace/listings`);
@@ -160,9 +202,8 @@ export default function MarketplacePage() {
       const data: Listing[] = await res.json();
       setListings(data);
 
-      // Keep open drawer synchronized if a listing was selected
       setSelectedListing((prev) =>
-        prev ? data.find((item) => item.id === prev.id) || null : null
+        prev ? data.find((item) => Number(item.id) === Number(prev.id)) || null : null
       );
     } catch (err) {
       console.error(err);
@@ -180,8 +221,9 @@ export default function MarketplacePage() {
         setUser(null);
       }
     }
+    detectCurrentLocation();
     fetchListings();
-  }, [fetchListings]);
+  }, [detectCurrentLocation, fetchListings]);
 
   async function handleCreateListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -205,6 +247,7 @@ export default function MarketplacePage() {
           asking_price_per_kg: Number(formData.get("askingPrice")),
           harvest_date: String(formData.get("harvestDate")),
           grade: String(formData.get("grade")),
+          location: currentLocation.trim() || "Dhaka, Bangladesh",
         }),
       });
 
@@ -213,7 +256,7 @@ export default function MarketplacePage() {
 
       setListings((prev) => [data, ...prev]);
       setIsCreateListingOpen(false);
-      setBannerSuccess(`Published "${data.crop_name}" to PostgreSQL marketplace.`);
+      setBannerSuccess(`Published "${data.crop_name}" (${data.region}) to PostgreSQL marketplace.`);
     } catch (err: unknown) {
       setBannerError(err instanceof Error ? err.message : "Failed to publish listing.");
     } finally {
@@ -250,7 +293,9 @@ export default function MarketplacePage() {
       if (!res.ok) throw new Error(data.detail || "Could not submit bid.");
 
       setBidAmount("");
-      setBannerSuccess(`Offer of ৳${data.offered_price_per_kg}/kg placed on ${selectedListing.crop_name}.`);
+      setBannerSuccess(
+        `Offer of ৳${data.offered_price_per_kg}/kg placed on ${selectedListing.crop_name}.`
+      );
       await fetchListings();
     } catch (err: unknown) {
       setBannerError(err instanceof Error ? err.message : "Failed to submit offer.");
@@ -322,7 +367,6 @@ export default function MarketplacePage() {
             <p className="text-sm text-[#40564a] md:text-base">{copy.subtitle}</p>
           </div>
 
-          {/* Role-Based Primary CTA: Farmers can create listings */}
           {isFarmer && (
             <div className="flex flex-wrap items-center gap-2 md:justify-end">
               <motion.button
@@ -384,8 +428,9 @@ export default function MarketplacePage() {
             variants={{ visible: { transition: { staggerChildren: 0.1 } } }}
           >
             {listings.map((item, index) => {
-              const isOwnListing = user?.id === item.farmer_id;
-              const isSold = item.status === "Sold";
+              const isOwnListing =
+                user != null && Number(user.id) === Number(item.farmer_id);
+              const isSold = item.status.toLowerCase() === "sold";
 
               return (
                 <motion.div
@@ -428,9 +473,7 @@ export default function MarketplacePage() {
                         </span>
                       </div>
 
-                      <div
-                        className={`mb-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#40564a]`}
-                      >
+                      <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#40564a]">
                         <div className="flex items-center gap-2">
                           <Tag className="h-4 w-4 text-daichi-sage" />
                           <span>
@@ -595,6 +638,26 @@ export default function MarketplacePage() {
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                   />
                 </label>
+                <div className="space-y-1 text-sm font-medium text-daichi-charcoal">
+                  <div className="flex items-center justify-between">
+                    <span>{copy.locationLabel}</span>
+                    <button
+                      type="button"
+                      onClick={detectCurrentLocation}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f4935] hover:underline cursor-pointer"
+                    >
+                      <LocateFixed className="h-3.5 w-3.5" />
+                      {detectingLocation ? "Detecting..." : copy.detectGps}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={currentLocation}
+                    onChange={(e) => setCurrentLocation(e.target.value)}
+                    required
+                    className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
                 <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
                   {copy.grade}
                   <select
@@ -668,7 +731,7 @@ export default function MarketplacePage() {
                 </div>
 
                 {/* Bidder Action: Place a New Offer */}
-                {isBidder && selectedListing.status === "Open" && (
+                {isBidder && selectedListing.status.toLowerCase() === "open" && (
                   <form
                     onSubmit={handlePlaceBid}
                     className="rounded-[1.4rem] border border-[#c6e4d1] bg-[#e5f5e9]/60 p-5 space-y-3"
@@ -699,11 +762,14 @@ export default function MarketplacePage() {
                 {selectedListing.bids.length > 0 ? (
                   <div className="space-y-3">
                     {selectedListing.bids.map((bid) => {
+                      const isOwner =
+                        user != null &&
+                        Number(user.id) === Number(selectedListing.farmer_id);
                       const canAccept =
                         isFarmer &&
-                        user?.id === selectedListing.farmer_id &&
-                        selectedListing.status === "Open" &&
-                        bid.status === "Pending";
+                        isOwner &&
+                        selectedListing.status.toLowerCase() === "open" &&
+                        bid.status.toLowerCase() === "pending";
 
                       return (
                         <div
@@ -736,7 +802,7 @@ export default function MarketplacePage() {
                             </motion.button>
                           )}
 
-                          {bid.status === "Accepted" && (
+                          {bid.status.toLowerCase() === "accepted" && (
                             <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-[#0f4935]">
                               <Check className="h-3.5 w-3.5" /> {copy.accepted}
                             </div>
