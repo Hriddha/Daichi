@@ -454,5 +454,104 @@ export default function FinanceLedgerPage() {
                   <span>{copy.applyLoan}</span>
                 </motion.button>
               </div>
-            </div> 
-         {/* conformation comment */}          
+            </div>
+
+{/* Filterable Auditable Ledger Table */}
+            <GlassCard className="border-white/80 bg-white/65 backdrop-blur-xl overflow-hidden p-0">
+              <div className="p-5 border-b border-[#dce8df] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <h3 className="font-bold text-base text-[#0f291e]">{copy.transactions}</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: "all", label: copy.filterAll },
+                      { key: "Marketplace Sync", label: copy.filterSync },
+                      { key: "revenue", label: copy.filterRevenue },
+                      { key: "expense", label: copy.filterExpense },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setFilterMode(tab.key)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                        filterMode === tab.key
+                          ? "bg-[#0f4935] text-white"
+                          : "bg-white/75 text-[#40564a] hover:bg-white"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredEntries.length === 0 ? (
+                <div className="p-10 text-center text-sm text-[#40564a]">
+                  {copy.emptyLedger}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="text-xs text-[#52675b] bg-[#f4f8f5] border-b border-[#dce8df]">
+                      <tr>
+                        <th className="py-3.5 px-5">{copy.colDate}</th>
+                        <th className="py-3.5 px-4">{copy.colCategory}</th>
+                        <th className="py-3.5 px-4">{copy.colDesc}</th>
+                        <th className="py-3.5 px-4">{copy.colSource}</th>
+                        <th className="py-3.5 px-5 text-right">{copy.colAmount}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#e6efe8]">
+                      <AnimatePresence initial={false}>
+                        {filteredEntries.map((entry) => {
+                          const isRevenue = entry.entry_type === "revenue";
+                          return (
+                            <motion.tr
+                              key={entry.id}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0 }}
+                              onClick={() => setSelectedReceipt(entry)}
+                              className="hover:bg-white/90 transition cursor-pointer"
+                            >
+                              <td className="py-3.5 px-5 text-xs font-medium text-[#52675b] whitespace-nowrap">
+                                {formatTxDate(entry.created_at)}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="rounded-full bg-[#e8f2e9] px-2.5 py-0.5 text-xs font-semibold text-[#17452e]">
+                                  {entry.category}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-[#0f291e]">
+                                {entry.title}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                    entry.source === "Marketplace Sync"
+                                      ? "bg-emerald-500/15 text-[#0f4935]"
+                                      : "bg-daichi-sand/70 text-daichi-charcoal"
+                                  }`}
+                                >
+                                  <ShieldCheck className="h-3 w-3" />
+                                  {entry.source}
+                                </span>
+                              </td>
+                              <td
+                                className={`py-3.5 px-5 text-right font-extrabold tabular-nums whitespace-nowrap ${
+                                  isRevenue ? "text-[#0f4935]" : "text-daichi-clay"
+                                }`}
+                              >
+                                {isRevenue ? "+" : "-"}৳{entry.amount_bdt.toLocaleString()}
+                              </td>
+                            </motion.tr>
+                          );
+                        })}
+                      </AnimatePresence>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </GlassCard>
+          </>
+        ) : null}          
