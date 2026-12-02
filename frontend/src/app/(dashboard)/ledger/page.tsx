@@ -704,3 +704,69 @@ export default function FinanceLedgerPage() {
             </section>
           </div>
         )}        
+
+{/* Digital Receipt Modal */}
+        {selectedReceipt && (
+          <div
+            className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+            onClick={() => setSelectedReceipt(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-[#dce8df] space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-dashed border-[#cbded0] pb-3">
+                <div className="flex items-center gap-2 text-[#0f4935] font-bold text-sm">
+                  <Receipt className="h-4 w-4" />
+                  <span>{copy.receiptTitle}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedReceipt(null)}
+                  className="text-[#52675b] hover:text-black cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#52675b]">Receipt No:</span>
+                  <span className="font-mono font-bold text-[#0f291e]">
+                    {selectedReceipt.receipt_no}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#52675b]">Date:</span>
+                  <span className="font-semibold">{formatTxDate(selectedReceipt.created_at)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#52675b]">Source:</span>
+                  <span className="font-semibold text-[#0f4935]">{selectedReceipt.source}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#52675b]">Points Earned:</span>
+                  <span className="font-bold text-emerald-700">+{selectedReceipt.points} pts</span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-[#cbded0] pt-3">
+                <p className="text-xs text-[#52675b]">{selectedReceipt.title}</p>
+                <p
+                  className={`text-2xl font-black mt-1 tabular-nums ${
+                    selectedReceipt.entry_type === "revenue"
+                      ? "text-[#0f4935]"
+                      : "text-daichi-clay"
+                  }`}
+                >
+                  {selectedReceipt.entry_type === "revenue" ? "+" : "-"}৳
+                  {selectedReceipt.amount_bdt.toLocaleString()}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </MotionConfig>
+  );
+}
