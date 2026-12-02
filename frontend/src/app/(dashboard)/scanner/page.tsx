@@ -1005,3 +1005,58 @@ const fetchHistory = useCallback(async () => {
               </motion.button>
             </form>
           </GlassCard>
+          {/* Right: Diagnosis & Zero-Hallucination Treatment Card */}
+          <GlassCard className="border-white/80 bg-white/65 backdrop-blur-xl flex flex-col justify-between">
+            {!result ? (
+              <div className="h-full flex flex-col items-center justify-center text-center py-14 text-[#52675b] space-y-3">
+                <Leaf className="h-10 w-10 text-[#9ecab0]" />
+                <p className="text-sm max-w-xs">{copy.emptyState}</p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {/* Top Diagnosis Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#dce8df] pb-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#52675b]">
+                      Scan #{result.scan_id} • {result.crop_name}
+                    </span>
+                    <h3 className="text-2xl font-black text-[#0f291e] mt-0.5">
+                      {language === "bn" && result.treatment
+                        ? result.treatment.disease_label_bn
+                        : result.predicted_label}
+                    </h3>
+                    {result.treatment && (
+                      <p className="text-xs text-[#52675b] mt-0.5">
+                        {result.treatment.pathogen} • Severity: {result.treatment.severity_level}
+                      </p>
+                    )}
+                  </div>
+
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-extrabold tabular-nums ${
+                      result.needs_agronomist_review
+                        ? "bg-amber-100 text-amber-900 border border-amber-300"
+                        : "bg-emerald-500/15 text-[#0f4935]"
+                    }`}
+                  >
+                    {result.confidence_pct.toFixed(1)}% Confidence
+                  </span>
+                </div>
+
+                {/* Animated Confidence Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-semibold text-[#52675b]">
+                    <span>75% Safety Threshold</span>
+                    <span>{result.confidence_pct.toFixed(1)}%</span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-[#e6efe8] overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(100, result.confidence_pct)}%` }}
+                      transition={{ duration: 0.6, ease: "easeOut" }}
+                      className={`h-full rounded-full ${
+                        result.needs_agronomist_review ? "bg-amber-500" : "bg-[#0f4935]"
+                      }`}
+                    />
+                  </div>
+                </div>
