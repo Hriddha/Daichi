@@ -240,3 +240,108 @@ def _run_vision_inference(
         return "Rice Bacterial Leaf Blight", 86.9
 
     return "Rice Leaf Blast", 92.6
+
+
+# --- Endpoints ---
+@router.post("/predict", response_model=ScanPredictionOut)
+async def predict_leaf_disease(
+    image: UploadFile = File(...),
+    crop_name: str = Form("BRRI Dhan-28 Rice"),
+    force_low_confidence: bool = Form(False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ensure_seeded_kb(db)
+
+    raw_bytes = await image.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    tensor, resized_img = _preprocess_image(raw_bytes)
+    predicted_label, confidence_pct = _run_vision_inference(
+        tensor=tensor,
+        resized_img=resized_img,
+        crop_name=crop_name,
+        filename=image.filename or "leaf.jpg",
+        force_low_confidence=force_low_confidence,
+    )
+
+    needs_review = confidence_pct < CONFIDENCE_THRESHOLD
+    treatment_out: Optional[TreatmentProtocolOut] = None
+
+    if not needs_review:
+        kb_record = (
+            db.query(DiseaseKnowledgeBase)
+            .filter(DiseaseKnowledgeBase.disease_label == predicted_label)
+            .first()
+        )
+        if kb_record:
+            treatment_out = TreatmentProtocolOut(
+                disease_label=kb_record.disease_label,
+                disease_label_bn=kb_record.disease_label_bn,
+                crop_type=kb_record.crop_type,
+                pathogen=kb_record.pathogen,
+                severity_level=kb_record.severity_level,
+                verified_dosage=kb_record.verified_dosage,
+                verified_dosage_bn=kb_record.verified_dosage_bn,
+                organic_remedy=kb_record.organic_remedy,
+                preventive_measures=kb_record.preventive_measures,
+                source_authority=kb_record.source_authority,
+            )
+        guardrail_message = (
+            f"Verified match ({confidence_pct:.1f}% ≥ 75% threshold). Treatment fetched strictly from curated BARI/BRRI database."
+        )
+    else:
+        guardrail_message = (
+            f"Confidence ({confidence_pct:.1f}%) is below the 75% safety threshold. Chemical dosages withheld and flagged for local DAE/BARI Agronomist review."
+        )
+
+    scan_row = CropScan(
+        farmer_id=current_user.id,
+        crop_name=crop_name.strip(),
+        image_filename=image.filename or "leaf_upload.jpg",
+        predicted_label=predicted_label,
+        confidence_pct=confidence_pct,
+        needs_agronomist_review=needs_review,
+        treatment_summary=treatment_out.verified_dosage if treatment_out else "Withheld — Escalated to Agronomist",
+    )
+    db.add(scan_row)
+    db.commit()
+    db.refresh(scan_row)
+
+    return ScanPredictionOut(
+        scan_id=scan_row.id,
+        crop_name=scan_row.crop_name,
+        predicted_label=scan_row.predicted_label,
+        confidence_pct=float(scan_row.confidence_pct),
+        needs_agronomist_review=scan_row.needs_agronomist_review,
+        guardrail_message=guardrail_message,
+        treatment=treatment_out,
+        created_at=scan_row.created_at,
+    )
+
+
+@router.get("/history", response_model=List[ScanHistoryItemOut])
+def get_scan_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(CropScan)
+        .filter(CropScan.farmer_id == current_user.id)
+        .order_by(CropScan.created_at.desc())
+        .limit(15)
+        .all()
+    )
+    return [
+        ScanHistoryItemOut(
+            id=r.id,
+            crop_name=r.crop_name,
+            image_filename=r.image_filename,
+            predicted_label=r.predicted_label,
+            confidence_pct=float(r.confidence_pct),
+            needs_agronomist_review=r.needs_agronomist_review,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
