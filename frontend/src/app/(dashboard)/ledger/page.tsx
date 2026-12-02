@@ -554,4 +554,153 @@ export default function FinanceLedgerPage() {
               )}
             </GlassCard>
           </>
-        ) : null}          
+        ) : null}  
+
+{/* Record Cash Entry Drawer */}
+        {isAddEntryOpen && (
+          <div
+            className="fixed inset-0 bg-black/25 backdrop-blur-sm flex justify-end z-50"
+            onClick={() => setIsAddEntryOpen(false)}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md bg-white/95 h-full p-6 space-y-5 overflow-y-auto border-l border-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center border-b border-[#dce8df] pb-4">
+                <h3 className="font-bold text-lg text-[#0f291e]">{copy.addModalTitle}</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsAddEntryOpen(false)}
+                  className="p-1.5 rounded-full hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleAddEntry} className="space-y-4">
+                <label className="block space-y-1 text-xs font-bold text-[#0f291e]">
+                  {copy.entryType}
+                  <select
+                    name="entry_type"
+                    defaultValue="expense"
+                    className="w-full rounded-xl border border-[#cbded0] bg-white px-3 py-2.5 text-sm font-medium"
+                  >
+                    <option value="expense">{copy.typeExpense}</option>
+                    <option value="revenue">{copy.typeRevenue}</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1 text-xs font-bold text-[#0f291e]">
+                  {copy.category}
+                  <select
+                    name="category"
+                    defaultValue="Fertilizer"
+                    className="w-full rounded-xl border border-[#cbded0] bg-white px-3 py-2.5 text-sm font-medium"
+                  >
+                    <option value="Seed">Seed</option>
+                    <option value="Fertilizer">Fertilizer</option>
+                    <option value="Labor">Labor</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Local Sale">Local Sale</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1 text-xs font-bold text-[#0f291e]">
+                  {copy.description}
+                  <input
+                    name="title"
+                    required
+                    maxLength={120}
+                    placeholder="e.g., Urea 50kg bag purchase"
+                    className="w-full rounded-xl border border-[#cbded0] bg-white px-3 py-2.5 text-sm"
+                  />
+                </label>
+
+                <label className="block space-y-1 text-xs font-bold text-[#0f291e]">
+                  {copy.amount}
+                  <input
+                    name="amount_bdt"
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    required
+                    placeholder="1350"
+                    className="w-full rounded-xl border border-[#cbded0] bg-white px-3 py-2.5 text-sm font-bold"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full rounded-xl bg-[#0f4935] py-3 text-sm font-semibold text-white shadow-md hover:bg-[#0b3d2c] disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "Saving..." : copy.saveEntry}
+                </button>
+              </form>
+            </section>
+          </div>
+        )}
+
+        {/* Micro-Loan Application Drawer */}
+        {isLoanDrawerOpen && summary && (
+          <div
+            className="fixed inset-0 bg-black/25 backdrop-blur-sm flex justify-end z-50"
+            onClick={() => setIsLoanDrawerOpen(false)}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              className="w-full max-w-md bg-white/95 h-full p-6 space-y-6 overflow-y-auto border-l border-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center border-b border-[#dce8df] pb-4">
+                <h3 className="font-bold text-lg text-[#0f291e]">{copy.loanDrawerTitle}</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsLoanDrawerOpen(false)}
+                  className="p-1.5 rounded-full hover:bg-gray-100 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleLoanSubmit} className="space-y-5">
+                <div className="rounded-2xl bg-[#f4f8f5] border border-[#dce8df] p-4 space-y-2">
+                  <div className="flex justify-between text-xs font-semibold text-[#40564a]">
+                    <span>{copy.loanSliderLabel}</span>
+                    <span>Max: ৳{summary.max_loan_eligible_bdt.toLocaleString()}</span>
+                  </div>
+                  <p className="text-3xl font-black text-[#0f4935] tabular-nums">
+                    ৳{loanAmount.toLocaleString()}
+                  </p>
+                  <input
+                    type="range"
+                    min={5000}
+                    max={summary.max_loan_eligible_bdt}
+                    step={500}
+                    value={loanAmount}
+                    onChange={(e) => setLoanAmount(Number(e.target.value))}
+                    className="w-full accent-[#0f4935] cursor-pointer"
+                  />
+                </div>
+
+                <div className="rounded-2xl border border-[#dce8df] p-4 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#40564a]">{copy.repaymentLabel}</span>
+                  <span className="text-base font-extrabold text-[#0f291e] tabular-nums">
+                    ৳{Math.round(loanAmount * 1.04).toLocaleString()}
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full rounded-xl bg-[#0f4935] py-3 text-sm font-semibold text-white shadow-md hover:bg-[#0b3d2c] disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "Submitting..." : copy.submitLoan}
+                </button>
+              </form>
+            </section>
+          </div>
+        )}        
