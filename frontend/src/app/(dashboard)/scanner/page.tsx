@@ -818,3 +818,73 @@ export default function CropScannerPage() {
     </div>
   );
 }
+const fetchHistory = useCallback(async () => {
+    const token = localStorage.getItem("daichi_token");
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/scanner/history`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setHistory(await res.json());
+      }
+    } catch {
+      // Ignore silent history fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] || null;
+    setSelectedFile(file);
+    setResult(null);
+    setErrorMsg(null);
+    if (file) {
+      setPreviewUrl(URL.createObjectURL(file));
+    } else {
+      setPreviewUrl(null);
+    }
+  }
+
+  async function handleScanSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedFile) {
+      setErrorMsg("Please select a leaf image first.");
+      return;
+    }
+
+    const token = localStorage.getItem("daichi_token");
+    if (!token) {
+      setErrorMsg("Please sign in as a Farmer to run and save crop scans.");
+      return;
+    }
+
+    setScanning(true);
+    setErrorMsg(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("image", selectedFile);
+      formData.append("crop_name", cropName);
+      formData.append("force_low_confidence", String(simulateAmbiguous));
+
+      const res = await fetch(`${API_BASE}/api/scanner/predict`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Leaf scan failed.");
+
+      setResult(data);
+      await fetchHistory();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : "Error analyzing leaf image.");
+    } finally {
+      setScanning(false);
+    }
+  }

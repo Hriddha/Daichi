@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from PIL import Image, ImageStat
-from pydantic import BaseModel
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text
-from sqlalchemy.orm import Session
+import numpy as np  # type: ignore[reportMissingImports]
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile  # type: ignore[reportMissingImports]
+from PIL import Image, ImageStat  # type: ignore[reportMissingImports]
+from pydantic import BaseModel  # type: ignore[reportMissingImports]
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text  # type: ignore[reportMissingImports]
+from sqlalchemy.orm import Session  # type: ignore[reportMissingImports]
 
 from app.database import Base, SessionLocal, get_db
 from app.models.user import User
