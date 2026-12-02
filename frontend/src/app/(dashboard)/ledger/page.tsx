@@ -454,4 +454,5 @@ export default function FinanceLedgerPage() {
                   <span>{copy.applyLoan}</span>
                 </motion.button>
               </div>
-            </div>            
+            </div> 
+         {/* conformation comment */}          
