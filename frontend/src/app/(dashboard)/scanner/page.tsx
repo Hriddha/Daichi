@@ -1,4 +1,109 @@
 "use client";
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
+import { MotionConfig, motion } from "framer-motion";
+import GlassCard from "../../components/ui/GlassCard";
+import {
+  Upload,
+  ShieldCheck,
+  AlertTriangle,
+  Sprout,
+  FlaskConical,
+  Leaf,
+  Loader2,
+  X,
+  AlertCircle,
+  History,
+  ArrowRight,
+  UserCheck,
+} from "lucide-react";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type TreatmentProtocol = {
+  disease_label: string;
+  disease_label_bn: string;
+  crop_type: string;
+  pathogen: string;
+  severity_level: string;
+  verified_dosage: string;
+  verified_dosage_bn: string;
+  organic_remedy: string;
+  preventive_measures: string;
+  source_authority: string;
+};
+
+type ScanPrediction = {
+  scan_id: number;
+  crop_name: string;
+  predicted_label: string;
+  confidence_pct: number;
+  needs_agronomist_review: boolean;
+  guardrail_message: string;
+  treatment: TreatmentProtocol | null;
+  created_at: string;
+};
+
+type ScanHistoryItem = {
+  id: number;
+  crop_name: string;
+  image_filename: string;
+  predicted_label: string;
+  confidence_pct: number;
+  needs_agronomist_review: boolean;
+  created_at: string;
+};
+
+export default function CropScannerPage() {
+  const [language, setLanguage] = useState<"en" | "bn">("en");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [cropName, setCropName] = useState("BRRI Dhan-28 Rice");
+  const [simulateAmbiguous, setSimulateAmbiguous] = useState(false);
+
+  const [scanning, setScanning] = useState(false);
+  const [result, setResult] = useState<ScanPrediction | null>(null);
+  const [history, setHistory] = useState<ScanHistoryItem[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const copy =
+    language === "en"
+      ? {
+          title: "AI Crop Health Scanner",
+          subtitle: "ONNX leaf disease classification backed by a zero-hallucination BARI/BRRI treatment database.",
+          uploadTitle: "Upload Leaf Photo",
+          uploadSub: "Clear close-up photo of affected crop leaf (JPG or PNG)",
+          cropLabel: "Crop Variety",
+          ambiguousToggle: "Simulate blurry / < 75% confidence photo (Test Guardrail)",
+          analyzeBtn: "Run ONNX Leaf Diagnosis",
+          scanningBtn: "Running 224×224 Vision Tensor...",
+          emptyState: "Select a leaf photo and run diagnosis to inspect verified treatment guidance.",
+          dosageTitle: "Verified Chemical Dosage",
+          organicTitle: "Organic & Field Action",
+          guardrailTitle: "Low Confidence — Escalated to Agronomist",
+          guardrailBody:
+            "Because model confidence is below 75%, chemical pesticide/fungicide recommendations are automatically withheld to prevent misapplication. Your scan has been queued for a local DAE Agricultural Extension Officer.",
+          logExpenseLink: "Log Fungicide / Input Cost in Ledger",
+          historyTitle: "Recent PostgreSQL Scan Audit Log",
+        }
+      : {
+          title: "এআই ফসল রোগ নির্ণয় স্ক্যানার",
+          subtitle: "ONNX ভিশন মডেল ও যাচাইকৃত BARI/BRRI চিকিৎসা নির্দেশিকা।",
+          uploadTitle: "পাতার ছবি আপলোড করুন",
+          uploadSub: "আক্রান্ত পাতার স্পষ্ট ছবি দিন (JPG বা PNG)",
+          cropLabel: "ফসলের জাত",
+          ambiguousToggle: "অস্পষ্ট ছবি (< ৭৫% কনফিডেন্স) পরীক্ষা করুন",
+          analyzeBtn: "রোগ নির্ণয় করুন",
+          scanningBtn: "বিশ্লেষণ চলছে...",
+          emptyState: "চিকিৎসা নির্দেশিকা দেখতে একটি পাতার ছবি আপলোড করুন।",
+          dosageTitle: "অনুমোদিত ঔষধের মাত্রা",
+          organicTitle: "জৈব ও মাঠ পর্যায়ের করণীয়",
+          guardrailTitle: "কম কনফিডেন্স — কৃষি কর্মকর্তার পর্যালোচনায় পাঠানো হয়েছে",
+          guardrailBody:
+            "মডেলের নিশ্চিততা ৭৫%-এর নিচে হওয়ায় ভুল ঔষধ প্রয়োগ এড়াতে রাসায়নিক মাত্রা স্থগিত রাখা হয়েছে। স্থানীয় কৃষি সম্প্রসারণ কর্মকর্তার কাছে স্ক্যানটি পাঠানো হয়েছে।",
+          logExpenseLink: "খরচ আর্থিক খাতায় লিখুন",
+          historyTitle: "সাম্প্রতিক স্ক্যান তালিকা",
+        };
 
 import React, { useState, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
