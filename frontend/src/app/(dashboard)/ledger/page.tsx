@@ -1,5 +1,297 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useSpring,
+  useTransform,
+} from "framer-motion";
+import GlassCard from "../../components/ui/GlassCard";
+import {
+  ArrowUpRight,
+  ArrowDownRight,
+  Award,
+  Landmark,
+  Plus,
+  X,
+  CheckCircle2,
+  Receipt,
+  ShieldCheck,
+  Loader2,
+  AlertCircle,
+  Sparkles,
+} from "lucide-react";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type LedgerEntry = {
+  id: number;
+  receipt_no: string;
+  entry_type: "revenue" | "expense";
+  category: string;
+  title: string;
+  amount_bdt: number;
+  source: string;
+  points: number;
+  created_at: string;
+};
+
+type LoanApplication = {
+  id: number;
+  reference_code: string;
+  requested_amount_bdt: number;
+  repayment_amount_bdt: number;
+  status: string;
+  created_at: string;
+};
+
+type LedgerSummary = {
+  total_revenue_bdt: number;
+  total_expenses_bdt: number;
+  net_profit_bdt: number;
+  profit_margin_pct: number;
+  reward_points: number;
+  max_loan_eligible_bdt: number;
+  entries: LedgerEntry[];
+  loans: LoanApplication[];
+};
+
+function RollingNumber({
+  value,
+  prefix = "৳",
+  suffix = "",
+  decimals = 0,
+}: {
+  value: number;
+  prefix?: string;
+  suffix?: string;
+  decimals?: number;
+}) {
+  const spring = useSpring(value, { mass: 0.8, stiffness: 95, damping: 18 });
+  const display = useTransform(spring, (curr) =>
+    `${prefix}${curr.toLocaleString("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })}${suffix}`
+  );
+
+  useEffect(() => {
+    spring.set(value);
+  }, [value, spring]);
+
+  return <motion.span className="tabular-nums">{display}</motion.span>;
+}
+
+function formatTxDate(iso: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
+export default function FinanceLedgerPage() {
+  const [summary, setSummary] = useState<LedgerSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [language, setLanguage] = useState<"en" | "bn">("en");
+
+  const [filterMode, setFilterMode] = useState<
+    "all" | "revenue" | "expense" | "Marketplace Sync"
+  >("all");
+  const [selectedReceipt, setSelectedReceipt] = useState<LedgerEntry | null>(null);
+  const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
+  const [isLoanDrawerOpen, setIsLoanDrawerOpen] = useState(false);
+  const [loanAmount, setLoanAmount] = useState<number>(15000);
+
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+
+  const copy =
+    language === "en"
+      ? {
+          title: "Farm Finance Ledger",
+          subtitle: "Deterministic P&L tracking, auto-synced marketplace receipts, and micro-loan readiness.",
+          recordCash: "Record Cash Entry",
+          revenue: "Harvest Revenue",
+          expenses: "Total Expenses",
+          netProfit: "Net Profit & Margin",
+          pointsTitle: "Reward Points & Micro-Loan Readiness",
+          pointsSub: "Verified points earned from marketplace deals and logged receipts.",
+          eligibleLimit: "Deterministic Credit Limit",
+          applyLoan: "Apply for Micro-Loan",
+          transactions: "Auditable Ledger Entries",
+          filterAll: "All",
+          filterRevenue: "Revenue",
+          filterExpense: "Expenses",
+          filterSync: "Marketplace Sync",
+          colDate: "Date",
+          colCategory: "Category",
+          colDesc: "Description",
+          colSource: "Source",
+          colAmount: "Amount",
+          emptyLedger: "No ledger entries yet. Accept a buyer bid in Marketplace or record a cash entry above.",
+          addModalTitle: "Record Offline Cash Entry",
+          entryType: "Transaction Type",
+          typeExpense: "Expense (-৳)",
+          typeRevenue: "Revenue (+৳)",
+          category: "Category",
+          description: "Description",
+          amount: "Amount (৳ BDT)",
+          saveEntry: "Save to PostgreSQL Ledger",
+          loanDrawerTitle: "Seasonal Micro-Loan Application",
+          loanSliderLabel: "Select Loan Amount (4% flat seasonal fee)",
+          repaymentLabel: "Estimated Post-Harvest Repayment",
+          submitLoan: "Submit Verified Application",
+          receiptTitle: "Digital Ledger Receipt",
+        }
+      : {
+          title: "খামার আর্থিক খাতা",
+          subtitle: "স্বয়ংক্রিয় বাজার বিক্রয়ের হিসাব, খরচ ও ক্ষুদ্রঋণ যোগ্যতা।",
+          recordCash: "নগদ হিসাব যোগ করুন",
+          revenue: "মোট আয়",
+          expenses: "মোট খরচ",
+          netProfit: "নিট লাভ ও হার",
+          pointsTitle: "রিওয়ার্ড পয়েন্ট ও ক্ষুদ্রঋণ যোগ্যতা",
+          pointsSub: "যাচাইকৃত লেনদেন থেকে অর্জিত পয়েন্ট।",
+          eligibleLimit: "সর্বোচ্চ ঋণ সীমা",
+          applyLoan: "ক্ষুদ্রঋণের আবেদন করুন",
+          transactions: "লেনদেনের বিবরণী",
+          filterAll: "সব",
+          filterRevenue: "আয়",
+          filterExpense: "খরচ",
+          filterSync: "বাজার সিঙ্ক",
+          colDate: "তারিখ",
+          colCategory: "ধরন",
+          colDesc: "বিবরণ",
+          colSource: "উৎস",
+          colAmount: "পরিমাণ",
+          emptyLedger: "এখনও কোনো হিসাব নেই। বাজারে দর গ্রহণ করুন অথবা উপরে নতুন হিসাব যোগ করুন।",
+          addModalTitle: "নগদ আয় বা খরচ যোগ করুন",
+          entryType: "লেনদেনের ধরন",
+          typeExpense: "খরচ (-৳)",
+          typeRevenue: "আয় (+৳)",
+          category: "বিভাগ",
+          description: "বিবরণ",
+          amount: "টাকার পরিমাণ (৳)",
+          saveEntry: "খাতায় সংরক্ষণ করুন",
+          loanDrawerTitle: "মৌসুমি ক্ষুদ্রঋণ আবেদন",
+          loanSliderLabel: "ঋণের পরিমাণ নির্বাচন করুন (৪% মৌসুমি ফি)",
+          repaymentLabel: "ফসল তোলার পর পরিশোধযোগ্য",
+          submitLoan: "আবেদন জমা দিন",
+          receiptTitle: "ডিজিটাল রসিদ",
+        };
+
+  const fetchSummary = useCallback(async () => {
+    const token = localStorage.getItem("daichi_token");
+    if (!token) {
+      setLoading(false);
+      setBannerError("Please sign in as a Farmer to view your Finance Ledger.");
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/ledger/summary`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not load ledger summary.");
+      setSummary(data);
+      setLoanAmount((prev) =>
+        Math.min(data.max_loan_eligible_bdt, Math.max(5000, prev))
+      );
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Failed to load ledger.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSummary();
+  }, [fetchSummary]);
+
+  const filteredEntries = useMemo(() => {
+    if (!summary) return [];
+    if (filterMode === "all") return summary.entries;
+    if (filterMode === "Marketplace Sync") {
+      return summary.entries.filter((e) => e.source === "Marketplace Sync");
+    }
+    return summary.entries.filter((e) => e.entry_type === filterMode);
+  }, [summary, filterMode]);
+
+  async function handleAddEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBannerError(null);
+    setBannerSuccess(null);
+    setSubmitting(true);
+
+    const formData = new FormData(event.currentTarget);
+    const token = localStorage.getItem("daichi_token");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/ledger/entries`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          entry_type: String(formData.get("entry_type")),
+          category: String(formData.get("category")),
+          title: String(formData.get("title")).trim(),
+          amount_bdt: Number(formData.get("amount_bdt")),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Failed to save entry.");
+
+      setIsAddEntryOpen(false);
+      setBannerSuccess(`Saved "${data.title}" (${data.receipt_no}) to PostgreSQL.`);
+      await fetchSummary();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Error saving entry.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleLoanSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBannerError(null);
+    setBannerSuccess(null);
+    setSubmitting(true);
+
+    const token = localStorage.getItem("daichi_token");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/ledger/loans`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ requested_amount_bdt: loanAmount }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Loan submission failed.");
+
+      setIsLoanDrawerOpen(false);
+      setBannerSuccess(
+        `Micro-loan application ${data.reference_code} (৳${data.requested_amount_bdt.toLocaleString()}) submitted!`
+      );
+      await fetchSummary();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Error submitting loan.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
 import React, { useState, useEffect, useMemo } from "react";
 import {
   motion,
