@@ -410,3 +410,48 @@ export default function FinanceLedgerPage() {
                 </p>
               </GlassCard>
             </div>
+
+{/* Deep Forest Credit & Reward Points Pass */}
+            <div className="rounded-[1.6rem] bg-gradient-to-br from-[#0f4935] to-[#163d2e] p-6 md:p-7 text-white shadow-[0_20px_45px_rgba(15,41,30,0.22)] flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="flex items-start gap-4">
+                <div className="h-12 w-12 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <Award className="h-6 w-6 text-emerald-300" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-lg font-bold tracking-tight">{copy.pointsTitle}</h3>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-300/30 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+                      <Sparkles className="h-3 w-3" /> {summary.reward_points} pts
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-100/80">{copy.pointsSub}</p>
+                  {summary.loans.length > 0 && (
+                    <p className="text-xs text-emerald-300 font-semibold pt-1">
+                      Latest Application: {summary.loans[0].reference_code} • ৳
+                      {summary.loans[0].requested_amount_bdt.toLocaleString()} (
+                      {summary.loans[0].status})
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 border-t lg:border-t-0 border-white/15 pt-4 lg:pt-0">
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-emerald-200/80 font-semibold">
+                    {copy.eligibleLimit}
+                  </p>
+                  <p className="text-2xl font-black tabular-nums">
+                    ৳{summary.max_loan_eligible_bdt.toLocaleString()}
+                  </p>
+                </div>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setIsLoanDrawerOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-extrabold text-[#0f4935] shadow-md hover:bg-emerald-50 transition cursor-pointer"
+                >
+                  <Landmark className="h-4 w-4" />
+                  <span>{copy.applyLoan}</span>
+                </motion.button>
+              </div>
+            </div>            
