@@ -888,3 +888,47 @@ const fetchHistory = useCallback(async () => {
       setScanning(false);
     }
   } 
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="space-y-7 text-[#0f291e] pb-12">
+        {/* Header */}
+        <div>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <h2 className="text-3xl font-black tracking-tight text-[#0f291e] md:text-[2.4rem]">
+              {copy.title}
+            </h2>
+            <div className="relative flex items-center rounded-full border border-white/90 bg-white/55 p-1 shadow-[inset_0_1px_2px_rgba(15,41,30,0.08)] backdrop-blur-xl">
+              {(["bn", "en"] as const).map((option) => (
+                <button
+                  type="button"
+                  key={option}
+                  onClick={() => setLanguage(option)}
+                  className="relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0f291e]"
+                >
+                  {language === option && (
+                    <motion.span
+                      layoutId="scanner-language-pill"
+                      className="absolute inset-0 -z-10 rounded-full border border-white/90 bg-white/90 shadow-sm"
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    />
+                  )}
+                  {option === "bn" ? "বাংলা" : "EN"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-sm text-[#40564a] md:text-base">{copy.subtitle}</p>
+        </div>
+
+        {errorMsg && (
+          <div className="flex items-center justify-between gap-3 rounded-warm border border-daichi-clay/30 bg-daichi-clay/15 px-4 py-3 text-xs font-semibold text-daichi-clay">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {errorMsg}
+            </span>
+            <button type="button" onClick={() => setErrorMsg(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
