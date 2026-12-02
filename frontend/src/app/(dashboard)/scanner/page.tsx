@@ -887,4 +887,4 @@ const fetchHistory = useCallback(async () => {
     } finally {
       setScanning(false);
     }
-  }
+  } 
