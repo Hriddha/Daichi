@@ -932,3 +932,76 @@ const fetchHistory = useCallback(async () => {
             </button>
           </div>
         )}
+
+{/* Main 2-Column Scanner Grid */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Left: Image Upload & Controls */}
+          <GlassCard className="border-white/80 bg-white/65 backdrop-blur-xl">
+            <form onSubmit={handleScanSubmit} className="space-y-5">
+              <label className="block space-y-1.5 text-xs font-bold text-[#0f291e]">
+                <span>{copy.cropLabel}</span>
+                <select
+                  value={cropName}
+                  onChange={(e) => setCropName(e.target.value)}
+                  className="w-full rounded-xl border border-[#cbded0] bg-white px-3.5 py-2.5 text-sm font-medium"
+                >
+                  <option value="BRRI Dhan-28 Rice">BRRI Dhan-28 Rice</option>
+                  <option value="Granola Red Potato">Granola Red Potato</option>
+                  <option value="Boro Paddy">Boro Paddy</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#9ecab0] bg-white/60 p-6 text-center hover:bg-white/90 transition cursor-pointer">
+                {previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt="Selected crop leaf preview"
+                    className="max-h-52 rounded-xl object-contain shadow-sm mb-3"
+                  />
+                ) : (
+                  <div className="h-14 w-14 rounded-full bg-[#e8f2e9] text-[#0f4935] flex items-center justify-center mb-3">
+                    <Upload className="h-7 w-7" />
+                  </div>
+                )}
+                <span className="text-sm font-bold text-[#0f291e]">
+                  {selectedFile ? selectedFile.name : copy.uploadTitle}
+                </span>
+                <span className="text-xs text-[#52675b] mt-1">{copy.uploadSub}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="flex items-center gap-2.5 text-xs font-medium text-[#40564a] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={simulateAmbiguous}
+                  onChange={(e) => setSimulateAmbiguous(e.target.checked)}
+                  className="h-4 w-4 accent-[#0f4935] rounded"
+                />
+                <span>{copy.ambiguousToggle}</span>
+              </label>
+
+              <motion.button
+                type="submit"
+                whileTap={{ scale: 0.98 }}
+                disabled={scanning || !selectedFile}
+                className="w-full rounded-xl bg-[#0f4935] py-3.5 text-sm font-semibold text-white shadow-md hover:bg-[#0b3d2c] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {scanning ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{copy.scanningBtn}</span>
+                  </>
+                ) : (
+                  <>
+                    <Sprout className="h-4 w-4" />
+                    <span>{copy.analyzeBtn}</span>
+                  </>
+                )}
+              </motion.button>
+            </form>
+          </GlassCard>
