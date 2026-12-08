@@ -23,6 +23,14 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
+def _default_region_for_role(role: str) -> str:
+    if role == "agronomist":
+        return "DAE Regional Extension Office"
+    if role == "bidder":
+        return "Dhaka Wholesale Hub"
+    return "Bogura Sadar"
+
+
 def get_current_user(
     token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)
 ) -> User:
@@ -51,8 +59,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
         email=payload.email.lower(),
         phone=payload.phone,
         role=payload.role,
-        region_or_org=payload.region_or_org
-        or ("Bogura Sadar" if payload.role == "farmer" else "Dhaka Wholesale Hub"),
+        region_or_org=payload.region_or_org or _default_region_for_role(payload.role),
         hashed_password=hash_password(payload.password),
         auth_provider="local",
     )
@@ -85,6 +92,7 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)):
     token = create_access_token({"sub": str(user.id), "role": user.role})
     return AuthTokenResponse(access_token=token, user=UserResponse.model_validate(user))
 
+
 @router.post("/google", response_model=AuthTokenResponse)
 def google_oauth_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
     try:
@@ -101,21 +109,17 @@ def google_oauth_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)
     user = db.query(User).filter(User.email == email).first()
 
     if user:
-        # Enforce role check if user already registered under the opposite role
         if payload.role and user.role != payload.role:
             raise HTTPException(
                 status_code=403,
                 detail=f"This Google account is already registered as a {user.role.capitalize()}. Switch mode at the top to sign in.",
             )
     else:
-        # First-time Google Sign-Up creates a new row in PostgreSQL with the chosen role
         user = User(
             full_name=full_name,
             email=email,
             role=payload.role,
-            region_or_org="Bogura Sadar"
-            if payload.role == "farmer"
-            else "Dhaka Agro Buyers",
+            region_or_org=_default_region_for_role(payload.role),
             auth_provider="google",
             google_sub=google_sub,
         )

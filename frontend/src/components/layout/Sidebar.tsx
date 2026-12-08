@@ -17,11 +17,19 @@ import {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-const navItems = [
-  { name: "Marketplace", href: "/marketplace", icon: Store },
-  { name: "Finance Ledger", href: "/ledger", icon: Wallet },
-  { name: "Crop Scanner", href: "/scanner", icon: Scan },
-  { name: "Harvest Risk", href: "/risk-alerts", icon: CloudLightning },
+type NavItem = {
+  name: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  roles: Array<"farmer" | "bidder" | "agronomist">;
+};
+
+const ALL_NAV_ITEMS: NavItem[] = [
+  { name: "Marketplace", href: "/marketplace", icon: Store, roles: ["farmer", "bidder"] },
+  { name: "Finance Ledger", href: "/ledger", icon: Wallet, roles: ["farmer"] },
+  { name: "Crop Scanner", href: "/scanner", icon: Scan, roles: ["farmer", "agronomist"] },
+  { name: "Field Review Queue", href: "/reviews", icon: UserCheck, roles: ["agronomist"] },
+  { name: "Harvest Risk", href: "/risk-alerts", icon: CloudLightning, roles: ["farmer"] },
 ];
 
 type StoredUser = {
@@ -29,7 +37,7 @@ type StoredUser = {
   full_name?: string;
   name?: string;
   email?: string;
-  role?: "farmer" | "bidder" | string;
+  role?: "farmer" | "bidder" | "agronomist" | string;
   region_or_org?: string;
 };
 
@@ -54,7 +62,6 @@ export default function Sidebar() {
         }
       }
 
-      // Sync with FastAPI /api/auth/me if token exists so PostgreSQL data is always authoritative
       if (token) {
         try {
           const res = await fetch(`${API_BASE}/api/auth/me`, {
@@ -70,7 +77,7 @@ export default function Sidebar() {
             setUser(null);
           }
         } catch {
-          // Keep cached localStorage user if backend is temporarily offline
+          // Keep cached user if backend is temporarily unreachable
         }
       }
 
@@ -90,7 +97,13 @@ export default function Sidebar() {
     router.push("/login");
   };
 
-  const displayName = user?.full_name || user?.name || (loaded ? "Not Signed In" : "Loading...");
+  const activeRole = (user?.role || "farmer") as "farmer" | "bidder" | "agronomist";
+  const visibleNavItems = ALL_NAV_ITEMS.filter((item) =>
+    item.roles.includes(activeRole)
+  );
+
+  const displayName =
+    user?.full_name || user?.name || (loaded ? "Not Signed In" : "Loading...");
   const initials =
     user?.full_name || user?.name
       ? (user.full_name || user.name || "")
@@ -105,7 +118,6 @@ export default function Sidebar() {
   return (
     <aside className="w-64 glass-panel m-4 rounded-warm-lg p-6 flex flex-col justify-between shrink-0 sticky top-4 h-[calc(100vh-2rem)] border border-white/80 shadow-glass">
       <div>
-        {/* Brand Header */}
         <Link href="/" className="flex items-center gap-3 mb-10 px-2">
           <div className="w-10 h-10 rounded-warm bg-daichi-forest flex items-center justify-center text-white shadow-md">
             <Leaf className="w-5 h-5 text-emerald-300" />
@@ -116,9 +128,8 @@ export default function Sidebar() {
           </div>
         </Link>
 
-        {/* Navigation */}
         <nav className="space-y-2">
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname.startsWith(item.href);
 
@@ -132,7 +143,11 @@ export default function Sidebar() {
                     : "text-daichi-charcoal hover:bg-white/60 hover:text-daichi-forest"
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isActive ? "text-emerald-300" : "text-daichi-sage"}`} />
+                <Icon
+                  className={`w-5 h-5 ${
+                    isActive ? "text-emerald-300" : "text-daichi-sage"
+                  }`}
+                />
                 {item.name}
               </Link>
             );

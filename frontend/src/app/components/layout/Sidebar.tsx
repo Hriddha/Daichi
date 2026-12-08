@@ -21,6 +21,7 @@ const navItems = [
   { name: "Marketplace", href: "/marketplace", icon: Store },
   { name: "Finance Ledger", href: "/ledger", icon: Wallet },
   { name: "Crop Scanner", href: "/scanner", icon: Scan },
+  { name: "Field Review Queue", href: "/reviews", icon: UserCheck },
   { name: "Harvest Risk", href: "/risk-alerts", icon: CloudLightning },
 ];
 
