@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -7,15 +8,16 @@ from typing import Dict, List, Optional
 
 import numpy as np
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from PIL import Image, ImageStat
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Session
 
-from app.database import Base, get_db
+from app.database import Base, engine, get_db
 from app.models.user import User
 from app.routers.marketplace import get_current_user
+from app.schemas.scanner import EscalateResponse, ResolveReviewRequest, ReviewTicketOut
 
 try:
     import onnxruntime as ort
@@ -76,7 +78,6 @@ CROP_NAMES_BN: Dict[str, str] = {
     "Rice": "ধান",
 }
 
-# Maps PlantVillage id2label keys to Daichi's curated PostgreSQL disease_kb labels
 PLANTVILLAGE_TO_KB: Dict[str, str] = {
     "Apple___Apple_scab": "Apple Scab",
     "Apple___Black_rot": "Apple Black Rot",
@@ -135,7 +136,45 @@ class CropScan(Base):
     confidence_pct = Column(Numeric(5, 2), nullable=False)
     needs_agronomist_review = Column(Boolean, default=False, nullable=False)
     treatment_summary = Column(Text, nullable=True)
+
+    # Agronomist Field Review Queue fields
+    image_data_url = Column(Text, nullable=True)
+    review_status = Column(String(32), default="not_required", nullable=True)
+    verified_diagnosis = Column(String(255), nullable=True)
+    approved_dosage = Column(Text, nullable=True)
+    agronomist_notes = Column(Text, nullable=True)
+    reviewed_by = Column(String(255), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+def _ensure_review_columns() -> None:
+    ddl_statements = [
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS image_data_url TEXT;",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS review_status VARCHAR(32) DEFAULT 'not_required';",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS verified_diagnosis VARCHAR(255);",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS approved_dosage TEXT;",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS agronomist_notes TEXT;",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(255);",
+        "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;",
+    ]
+    try:
+        with engine.begin() as conn:
+            for stmt in ddl_statements:
+                conn.execute(text(stmt))
+            conn.execute(
+                text(
+                    "UPDATE crop_scans SET review_status = 'pending' "
+                    "WHERE needs_agronomist_review = TRUE "
+                    "AND (review_status IS NULL OR review_status = 'not_required');"
+                )
+            )
+    except Exception as exc:
+        print(f"[Daichi Scanner Migration Notice] {exc}")
+
+
+_ensure_review_columns()
 
 
 # --- Pydantic & LLM Structured Schemas ---
@@ -184,6 +223,7 @@ class ScanPredictionOut(BaseModel):
     predicted_label: str
     confidence_pct: float
     needs_agronomist_review: bool
+    review_status: str
     guardrail_message: str
     llm_status: str
     treatment: Optional[TreatmentProtocolOut] = None
@@ -197,6 +237,12 @@ class ScanHistoryItemOut(BaseModel):
     predicted_label: str
     confidence_pct: float
     needs_agronomist_review: bool
+    review_status: str
+    verified_diagnosis: Optional[str] = None
+    approved_dosage: Optional[str] = None
+    agronomist_notes: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
     created_at: datetime
 
 
@@ -532,10 +578,6 @@ def _get_onnx_runtime():
 
 
 def _parse_raw_label(raw_label: str) -> tuple[str, str, str]:
-    """
-    Handles both PlantVillage '<Crop>___<Condition>' and single-underscore
-    labels like 'Apple_with_black_rot' or 'Tomato_early_blight'.
-    """
     if "___" in raw_label:
         raw_crop, raw_cond = raw_label.split("___", 1)
         detected_crop = CROP_DISPLAY_NAMES.get(
@@ -583,7 +625,8 @@ def _parse_raw_label(raw_label: str) -> tuple[str, str, str]:
     clean_cond = raw_cond.replace("_", " ").strip()
     if clean_cond.lower().startswith(detected_crop.lower() + " "):
         clean_cond = clean_cond[len(detected_crop) + 1 :]
-    clean_cond = clean_cond[5:] if clean_cond.lower().startswith(chr(119)+chr(105)+chr(116)+chr(104)+chr(32)) else clean_cond
+    if clean_cond.lower().startswith("with "):
+        clean_cond = clean_cond[5:]
     disease_display = clean_cond.strip().title()
 
     kb_key = PLANTVILLAGE_TO_KB.get(raw_label)
@@ -632,8 +675,17 @@ def ensure_seeded_kb(db: Session) -> None:
         db.commit()
 
 
+def _make_thumbnail_data_url(pil_img: Image.Image) -> str:
+    thumb = pil_img.copy()
+    thumb.thumbnail((480, 480))
+    buf = io.BytesIO()
+    thumb.save(buf, format="JPEG", quality=78)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
 # --- Image Preprocessing & ONNX Inference ---
-def _preprocess_image(raw_bytes: bytes) -> tuple[np.ndarray, Image.Image]:
+def _preprocess_image(raw_bytes: bytes) -> tuple[np.ndarray, Image.Image, str]:
     try:
         img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
     except Exception as exc:
@@ -641,6 +693,7 @@ def _preprocess_image(raw_bytes: bytes) -> tuple[np.ndarray, Image.Image]:
             status_code=400, detail="Invalid image file. Upload a clear JPG or PNG leaf photo."
         ) from exc
 
+    thumb_url = _make_thumbnail_data_url(img)
     resized = img.resize((224, 224), Image.Resampling.BILINEAR)
     arr = np.asarray(resized, dtype=np.float32) / 255.0
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -648,7 +701,7 @@ def _preprocess_image(raw_bytes: bytes) -> tuple[np.ndarray, Image.Image]:
     normalized = (arr - mean) / std
     chw = np.transpose(normalized, (2, 0, 1))
     tensor = np.expand_dims(chw, axis=0)
-    return tensor, resized
+    return tensor, resized, thumb_url
 
 
 def _run_vision_inference(
@@ -674,7 +727,6 @@ def _run_vision_inference(
         detected_crop, disease_display, kb_key = _parse_raw_label(raw_label)
         return detected_crop, disease_display, kb_key, confidence
 
-    # Fallback only if plant_disease.onnx is missing
     lower_name = filename.lower()
     if force_low_confidence or "blur" in lower_name or "ambiguous" in lower_name:
         return "Tomato", "Yellow Leaf Curl Virus", "Yellow Leaf Curl Virus", 63.8
@@ -694,7 +746,6 @@ def _generate_llm_advice(
     farmer_region: str,
     kb_record: Optional[DiseaseKnowledgeBase],
 ) -> tuple[Optional[LLMAgronomyAdvice], str]:
-    # Re-read .env dynamically in case user added GEMINI_API_KEY after server start
     load_dotenv(dotenv_path=BACKEND_ENV_PATH, override=True)
     api_key = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'")
 
@@ -723,8 +774,7 @@ def _generate_llm_advice(
 
     prompt = (
         f"Farmer Region: {farmer_region or 'Bangladesh'}\n"
-        f"Auto-Detected Crop: {crop_name}\n"
-        f"ONNX Vision Prediction: {disease_label}\n"
+        f"Leaf Classification: {disease_label}\n"
         f"Model Confidence: {confidence_pct:.1f}% (Low Confidence Flag: {is_low_confidence})\n\n"
         f"Grounding Knowledge Base:\n{grounding_context}\n\n"
         "Generate tailored English and Bangla agronomic guidance matching the required JSON schema."
@@ -767,7 +817,7 @@ async def predict_leaf_disease(
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    tensor, resized_img = _preprocess_image(raw_bytes)
+    tensor, resized_img, thumb_url = _preprocess_image(raw_bytes)
     detected_crop, disease_display, kb_key, confidence_pct = _run_vision_inference(
         tensor=tensor,
         resized_img=resized_img,
@@ -806,7 +856,6 @@ async def predict_leaf_disease(
             else f"Verified KB Fallback • {base_authority}"
         )
 
-        # Enforce zero-hallucination chemical dosage suppression when confidence < 75%
         if is_low_conf:
             dosage_en = (
                 llm_advice.verified_dosage_en
@@ -890,6 +939,8 @@ async def predict_leaf_disease(
             if (treatment_out and not is_low_conf)
             else "Withheld — Escalated to Agronomist"
         ),
+        image_data_url=thumb_url,
+        review_status="pending" if needs_review else "not_required",
     )
     db.add(scan_row)
     db.commit()
@@ -902,11 +953,128 @@ async def predict_leaf_disease(
         predicted_label=disease_display,
         confidence_pct=float(scan_row.confidence_pct),
         needs_agronomist_review=scan_row.needs_agronomist_review,
+        review_status=scan_row.review_status or "not_required",
         guardrail_message=guardrail_message,
         llm_status=llm_status,
         treatment=treatment_out,
         created_at=scan_row.created_at,
     )
+
+
+@router.post("/{scan_id}/escalate", response_model=EscalateResponse)
+def escalate_scan_to_queue(
+    scan_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scan = db.query(CropScan).filter(CropScan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan record not found.")
+
+    scan.needs_agronomist_review = True
+    if scan.review_status != "verified":
+        scan.review_status = "pending"
+    db.commit()
+    db.refresh(scan)
+
+    return EscalateResponse(
+        scan_id=scan.id,
+        ticket_code=f"SCAN-{scan.id}",
+        review_status=scan.review_status or "pending",
+        message=f"Ticket #SCAN-{scan.id} queued for Agriculture Extension Officer review.",
+    )
+
+
+@router.get("/review-queue", response_model=List[ReviewTicketOut])
+def list_agronomist_review_queue(
+    status: str = Query("all", pattern="^(all|pending|verified)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(CropScan).filter(CropScan.needs_agronomist_review == True)
+    if status in ("pending", "verified"):
+        query = query.filter(CropScan.review_status == status)
+
+    scans = query.order_by(CropScan.created_at.desc()).limit(50).all()
+    farmer_ids = {s.farmer_id for s in scans if s.farmer_id}
+    farmers_by_id: Dict[int, User] = {}
+    if farmer_ids:
+        farmers = db.query(User).filter(User.id.in_(farmer_ids)).all()
+        farmers_by_id = {u.id: u for u in farmers}
+
+    results: List[ReviewTicketOut] = []
+    for s in scans:
+        farmer = farmers_by_id.get(s.farmer_id)
+        farmer_name = (
+            getattr(farmer, "full_name", None)
+            or getattr(farmer, "name", None)
+            or getattr(farmer, "email", "Field Farmer")
+        )
+        farmer_region = getattr(farmer, "region_or_org", None) or "Bangladesh"
+
+        results.append(
+            ReviewTicketOut(
+                id=s.id,
+                ticket_code=f"SCAN-{s.id}",
+                farmer_name=farmer_name,
+                farmer_region=farmer_region,
+                crop_name=s.crop_name,
+                image_filename=s.image_filename,
+                image_data_url=s.image_data_url,
+                predicted_label=s.predicted_label,
+                confidence_pct=float(s.confidence_pct),
+                review_status=s.review_status or "pending",
+                treatment_summary=s.treatment_summary,
+                verified_diagnosis=s.verified_diagnosis,
+                approved_dosage=s.approved_dosage,
+                agronomist_notes=s.agronomist_notes,
+                reviewed_by=s.reviewed_by,
+                reviewed_at=s.reviewed_at.isoformat() if s.reviewed_at else None,
+                created_at=s.created_at.isoformat(),
+            )
+        )
+    return results
+
+
+@router.patch("/{scan_id}/resolve")
+def resolve_review_ticket(
+    scan_id: int,
+    payload: ResolveReviewRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scan = db.query(CropScan).filter(CropScan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan ticket not found.")
+
+    officer_name = (
+        getattr(current_user, "full_name", None)
+        or getattr(current_user, "name", None)
+        or getattr(current_user, "email", None)
+        or "DAE Extension Officer"
+    )
+    scan.needs_agronomist_review = True
+    scan.review_status = "verified"
+    scan.verified_diagnosis = payload.verified_diagnosis.strip() or scan.predicted_label
+    scan.approved_dosage = payload.approved_dosage.strip()
+    scan.agronomist_notes = payload.agronomist_notes.strip()
+    scan.reviewed_by = officer_name
+    scan.reviewed_at = datetime.now(timezone.utc)
+    scan.treatment_summary = f"Verified ({scan.verified_diagnosis}): {scan.approved_dosage}"
+
+    db.commit()
+    db.refresh(scan)
+
+    return {
+        "id": scan.id,
+        "ticket_code": f"SCAN-{scan.id}",
+        "review_status": scan.review_status,
+        "verified_diagnosis": scan.verified_diagnosis,
+        "approved_dosage": scan.approved_dosage,
+        "agronomist_notes": scan.agronomist_notes,
+        "reviewed_by": scan.reviewed_by,
+        "reviewed_at": scan.reviewed_at.isoformat(),
+    }
 
 
 @router.get("/history", response_model=List[ScanHistoryItemOut])
@@ -929,6 +1097,13 @@ def get_scan_history(
             predicted_label=r.predicted_label,
             confidence_pct=float(r.confidence_pct),
             needs_agronomist_review=r.needs_agronomist_review,
+            review_status=r.review_status
+            or ("pending" if r.needs_agronomist_review else "not_required"),
+            verified_diagnosis=r.verified_diagnosis,
+            approved_dosage=r.approved_dosage,
+            agronomist_notes=r.agronomist_notes,
+            reviewed_by=r.reviewed_by,
+            reviewed_at=r.reviewed_at,
             created_at=r.created_at,
         )
         for r in rows

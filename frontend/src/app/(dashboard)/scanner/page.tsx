@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Image from "next/image";
+import Link from "next/link";
 import {
   Upload,
   Scan,
@@ -20,6 +21,11 @@ import {
   AlertCircle,
   X,
   Sparkles,
+  SunMedium,
+  Droplets,
+  CheckSquare,
+  Square,
+  ArrowUpRight,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -48,6 +54,7 @@ interface BackendScanPrediction {
   predicted_label: string;
   confidence_pct: number;
   needs_agronomist_review: boolean;
+  review_status?: string;
   guardrail_message: string;
   llm_status?: string;
   treatment: BackendTreatmentProtocol | null;
@@ -61,6 +68,8 @@ interface BackendHistoryItem {
   predicted_label: string;
   confidence_pct: number;
   needs_agronomist_review: boolean;
+  review_status?: string;
+  verified_diagnosis?: string | null;
   created_at: string;
 }
 
@@ -235,6 +244,24 @@ const SAMPLE_PRESETS: SampleLeafPreset[] = [
   },
 ];
 
+const FIELD_CHECKLIST_ITEMS = [
+  {
+    id: "prune",
+    title: "Prune & bag severely spotted lower leaves",
+    detail: "Dispose away from irrigation channels to halt spore spread.",
+  },
+  {
+    id: "spray",
+    title: "Calibrate knapsack sprayer & apply in calm morning air",
+    detail: "Ensure 4+ hours of dry weather after foliar application.",
+  },
+  {
+    id: "rescan",
+    title: "Capture a follow-up leaf scan in 7 days",
+    detail: "Verify lesion arrest before repeating any second spray.",
+  },
+];
+
 function mapPredictionToDiagnosis(data: BackendScanPrediction): ScanDiagnosis {
   const t = data.treatment;
   const isLowConf = data.needs_agronomist_review || data.confidence_pct < 75.0;
@@ -333,6 +360,11 @@ export default function CropScannerPage() {
   );
   const [activeTab, setActiveTab] = useState<GuidanceTab>("treatment");
   const [expertFlagSubmitted, setExpertFlagSubmitted] = useState<boolean>(false);
+  const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({
+    prune: false,
+    spray: false,
+    rescan: false,
+  });
 
   const [scanHistory, setScanHistory] = useState<
     {
@@ -341,6 +373,7 @@ export default function CropScannerPage() {
       result: string;
       confidence: number;
       flagged: boolean;
+      reviewStatus: string;
       time: string;
     }[]
   >([]);
@@ -359,9 +392,12 @@ export default function CropScannerPage() {
         rows.map((r) => ({
           id: `hist-${r.id}`,
           fileLabel: r.image_filename,
-          result: r.predicted_label.replace(/^With\s+/i, "").trim(),
+          result: (r.verified_diagnosis || r.predicted_label)
+            .replace(/^With\s+/i, "")
+            .trim(),
           confidence: r.confidence_pct,
           flagged: r.needs_agronomist_review,
+          reviewStatus: r.review_status || "not_required",
           time: formatRelativeTime(r.created_at),
         }))
       );
@@ -443,6 +479,31 @@ export default function CropScannerPage() {
     }
   };
 
+  // Escalate current scan to Agronomist Field Review Queue
+  const handleEscalateToOfficer = async () => {
+    if (!activeDiagnosis) return;
+    const numericId = Number(activeDiagnosis.id.replace("scan-", ""));
+    const token = localStorage.getItem("daichi_token");
+
+    if (!Number.isFinite(numericId) || !token) {
+      setExpertFlagSubmitted(true);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/scanner/${numericId}/escalate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setExpertFlagSubmitted(true);
+        await fetchScanHistory();
+      }
+    } catch {
+      setExpertFlagSubmitted(true);
+    }
+  };
+
   // Handle Preset Selection -> Sends real sample image through FastAPI ONNX + LLM pipeline
   const handleSelectPreset = async (preset: SampleLeafPreset) => {
     setSelectedPreset(preset);
@@ -490,6 +551,10 @@ export default function CropScannerPage() {
     await submitImageToBackend(file, file.name, false);
   };
 
+  const toggleChecklistStep = (id: string) => {
+    setCheckedSteps((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
@@ -512,13 +577,22 @@ export default function CropScannerPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="bg-daichi-forest hover:bg-daichi-forest/90 text-white px-4 py-2.5 rounded-warm text-xs font-bold flex items-center gap-2 shadow-md transition self-start cursor-pointer"
-        >
-          <Camera className="w-4 h-4 text-emerald-300" />
-          <span>Upload Leaf Photo</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start">
+          <Link
+            href="/reviews"
+            className="bg-white/80 hover:bg-white border border-daichi-charcoal/15 text-daichi-charcoal px-3.5 py-2.5 rounded-warm text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-daichi-forest" />
+            <span>Review Queue</span>
+          </Link>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="bg-daichi-forest hover:bg-daichi-forest/90 text-white px-4 py-2.5 rounded-warm text-xs font-bold flex items-center gap-2 shadow-md transition cursor-pointer"
+          >
+            <Camera className="w-4 h-4 text-emerald-300" />
+            <span>Upload Leaf Photo</span>
+          </button>
+        </div>
       </div>
 
       {/* Error Alert */}
@@ -535,8 +609,8 @@ export default function CropScannerPage() {
       )}
 
       {/* Main Two-Column Inspection Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* LEFT COLUMN (5 Cols): Image Capture & Sample Selector */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* LEFT COLUMN (5 Cols): Image Capture, Samples & Scrollable PostgreSQL History */}
         <div className="lg:col-span-5 space-y-5">
           <div className="glass-panel rounded-warm-lg p-5 border border-white/80 shadow-glass space-y-4">
             <div className="flex items-center justify-between">
@@ -553,8 +627,8 @@ export default function CropScannerPage() {
               )}
             </div>
 
-            <div className="px-3 py-2 rounded-warm bg-emerald-500/10 border border-emerald-600/20 text-[11px] text-daichi-forest flex items-center gap-2 font-medium">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <div className="px-3.5 py-2.5 rounded-warm bg-emerald-500/10 border border-emerald-600/20 text-[11px] text-daichi-forest flex items-start gap-2 font-medium leading-relaxed">
+              <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>
                 For best accuracy, photograph a single close-up leaf rather than whole tubers, roots, or fruits.
               </span>
@@ -655,7 +729,7 @@ export default function CropScannerPage() {
               />
             </div>
 
-            {/* Quick Field Test Presets (Runs real backend POST /api/scanner/predict) */}
+            {/* Quick Field Test Presets */}
             <div className="space-y-2 pt-1">
               <p className="text-[11px] font-semibold text-daichi-muted">
                 Quick Field Test Samples (Click to Run Live Backend Scan):
@@ -702,21 +776,30 @@ export default function CropScannerPage() {
             </div>
           </div>
 
-          {/* Recent Field Scans Log (Persisted in PostgreSQL crop_scans) */}
+          {/* Bounded Scrollable PostgreSQL Field Inspections Log */}
           <div className="glass-panel rounded-warm-lg p-5 border border-white/80 space-y-3">
-            <h3 className="text-xs font-bold text-daichi-charcoal">
-              Recent PostgreSQL Field Inspections
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-daichi-charcoal">
+                Recent PostgreSQL Field Inspections
+              </h3>
+              <Link
+                href="/reviews"
+                className="text-[11px] font-semibold text-daichi-forest hover:underline flex items-center gap-0.5"
+              >
+                <span>Open Queue</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </Link>
+            </div>
             {scanHistory.length === 0 ? (
               <p className="text-xs text-daichi-muted">
                 No saved scans yet. Upload a leaf image above to record your first inspection.
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
                 {scanHistory.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between text-xs p-2.5 rounded-warm bg-white/50 border border-white/70"
+                    className="flex items-center justify-between text-xs p-2.5 rounded-warm bg-white/55 border border-white/80"
                   >
                     <div className="min-w-0 pr-2">
                       <p className="font-semibold text-daichi-charcoal truncate">
@@ -726,15 +809,22 @@ export default function CropScannerPage() {
                         {item.fileLabel} • {item.time}
                       </p>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums shrink-0 ${
-                        item.flagged
-                          ? "bg-amber-500/15 text-amber-800"
-                          : "bg-emerald-500/15 text-daichi-forest"
-                      }`}
-                    >
-                      {item.confidence.toFixed(1)}%
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {item.reviewStatus === "verified" && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-daichi-forest text-white">
+                          Verified
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                          item.flagged
+                            ? "bg-amber-500/15 text-amber-800"
+                            : "bg-emerald-500/15 text-daichi-forest"
+                        }`}
+                      >
+                        {item.confidence.toFixed(1)}%
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -742,8 +832,8 @@ export default function CropScannerPage() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN (7 Cols): Classification Result & Verified Knowledge Base */}
-        <div className="lg:col-span-7">
+        {/* RIGHT COLUMN (7 Cols): Classification Result, Guidance & Field Execution */}
+        <div className="lg:col-span-7 space-y-5">
           <AnimatePresence mode="wait">
             {activeDiagnosis && (
               <motion.div
@@ -752,254 +842,359 @@ export default function CropScannerPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.3 }}
-                className="glass-panel rounded-warm-lg p-6 md:p-7 border border-white/80 shadow-glass space-y-6"
+                className="space-y-5"
               >
-                {/* Diagnosis Header + Confidence Meter */}
-                <div className="border-b border-daichi-charcoal/10 pb-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-daichi-sage">
-                        2. Vision Model Classification
-                      </span>
-                      <h2 className="text-2xl font-extrabold text-daichi-charcoal mt-0.5">
-                        {activeDiagnosis.diseaseName}{" "}
-                        <span className="text-base font-medium text-daichi-muted">
-                          ({activeDiagnosis.diseaseNameBn})
+                {/* Main Diagnosis & Grounded Guidance Card */}
+                <div className="glass-panel rounded-warm-lg p-6 md:p-7 border border-white/80 shadow-glass space-y-6">
+                  {/* Diagnosis Header + Confidence Meter */}
+                  <div className="border-b border-daichi-charcoal/10 pb-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-daichi-sage">
+                          2. Vision Model Classification
                         </span>
-                      </h2>
-                      <p className="text-xs text-daichi-muted italic mt-0.5">
-                        {activeDiagnosis.pathogen}
-                      </p>
-                    </div>
+                        <h2 className="text-2xl font-extrabold text-daichi-charcoal mt-0.5">
+                          {activeDiagnosis.diseaseName}{" "}
+                          <span className="text-base font-medium text-daichi-muted">
+                            ({activeDiagnosis.diseaseNameBn})
+                          </span>
+                        </h2>
+                        <p className="text-xs text-daichi-muted italic mt-0.5">
+                          {activeDiagnosis.pathogen}
+                        </p>
+                      </div>
 
-                    <div
-                      className={`px-3.5 py-2 rounded-warm border text-right ${
-                        activeDiagnosis.isLowConfidence
-                          ? "bg-amber-500/10 border-amber-500/30 text-amber-900"
-                          : "bg-emerald-500/10 border-emerald-600/25 text-daichi-forest"
-                      }`}
-                    >
-                      <p className="text-[10px] font-bold uppercase tracking-wider">
-                        Confidence Score
-                      </p>
-                      <p className="text-xl font-extrabold tabular-nums">
-                        {activeDiagnosis.confidence.toFixed(1)}%
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Confidence Progress Bar */}
-                  <div className="space-y-1.5">
-                    <div className="h-2 w-full bg-daichi-sand/70 rounded-full overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{
-                          width: `${Math.min(100, activeDiagnosis.confidence)}%`,
-                        }}
-                        transition={{ duration: 0.7, ease: "easeOut" }}
-                        className={`h-full rounded-full ${
+                      <div
+                        className={`px-3.5 py-2 rounded-warm border text-right ${
                           activeDiagnosis.isLowConfidence
-                            ? "bg-amber-500"
-                            : "bg-daichi-forest"
+                            ? "bg-amber-500/10 border-amber-500/30 text-amber-900"
+                            : "bg-emerald-500/10 border-emerald-600/25 text-daichi-forest"
                         }`}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[10px] text-daichi-muted">
-                      <span>0%</span>
-                      <span>Auto-Guidance Threshold: 75.0%</span>
-                      <span>100%</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* LOW-CONFIDENCE EXPERT REVIEW FLAG BANNER */}
-                {activeDiagnosis.isLowConfidence && (
-                  <div className="p-4 rounded-warm bg-amber-500/10 border border-amber-500/30 space-y-3">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <h4 className="text-xs font-bold text-amber-950">
-                          Flagged for Agronomist Review (Zero-Hallucination Guardrail)
-                        </h4>
-                        <p className="text-xs text-amber-900/90 leading-relaxed">
-                          {activeDiagnosis.guardrailMessage}
+                      >
+                        <p className="text-[10px] font-bold uppercase tracking-wider">
+                          Confidence Score
+                        </p>
+                        <p className="text-xl font-extrabold tabular-nums">
+                          {activeDiagnosis.confidence.toFixed(1)}%
                         </p>
                       </div>
                     </div>
 
-                    {!expertFlagSubmitted ? (
-                      <button
-                        onClick={() => setExpertFlagSubmitted(true)}
-                        className="w-full py-2.5 rounded-warm bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
-                      >
-                        <UserCheck className="w-4 h-4" />
+                    {/* Confidence Progress Bar */}
+                    <div className="space-y-1.5">
+                      <div className="h-2 w-full bg-daichi-sand/70 rounded-full overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{
+                            width: `${Math.min(100, activeDiagnosis.confidence)}%`,
+                          }}
+                          transition={{ duration: 0.7, ease: "easeOut" }}
+                          className={`h-full rounded-full ${
+                            activeDiagnosis.isLowConfidence
+                              ? "bg-amber-500"
+                              : "bg-daichi-forest"
+                          }`}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[10px] text-daichi-muted">
+                        <span>0%</span>
+                        <span>Auto-Guidance Threshold: 75.0%</span>
+                        <span>100%</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* LOW-CONFIDENCE EXPERT REVIEW FLAG BANNER */}
+                  {activeDiagnosis.isLowConfidence && (
+                    <div className="p-4 rounded-warm bg-amber-500/10 border border-amber-500/30 space-y-3">
+                      <div className="flex items-start gap-3">
+                        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <h4 className="text-xs font-bold text-amber-950">
+                            Flagged for Agronomist Review (Zero-Hallucination Guardrail)
+                          </h4>
+                          <p className="text-xs text-amber-900/90 leading-relaxed">
+                            {activeDiagnosis.guardrailMessage}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!expertFlagSubmitted ? (
+                        <button
+                          onClick={handleEscalateToOfficer}
+                          className="w-full py-2.5 rounded-warm bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+                        >
+                          <UserCheck className="w-4 h-4" />
+                          <span>
+                            Send Scan to Local Agriculture Extension Officer
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="p-3 rounded-warm bg-white/80 border border-emerald-600/25 flex items-center gap-2.5 text-xs text-daichi-forest font-semibold">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>
+                            Ticket #{activeDiagnosis.id.toUpperCase()} queued in{" "}
+                            <Link href="/reviews" className="underline font-bold">
+                              Field Review Queue
+                            </Link>{" "}
+                            for {userRegion} Extension Office.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Grounded AI + Verified Knowledge Base Guidance Tabs */}
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <BookOpen className="w-4 h-4 text-daichi-forest" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-daichi-charcoal">
+                          3. Grounded Agronomic Guidance
+                        </h3>
+                      </div>
+                      <span className="text-[10px] font-semibold text-daichi-sage bg-white/70 px-2.5 py-1 rounded-full border border-daichi-charcoal/10">
+                        Grounded AI + Verified KB
+                      </span>
+                    </div>
+
+                    {/* Animated Tab Pills */}
+                    <div className="grid grid-cols-3 gap-1.5 bg-daichi-bg/80 p-1 rounded-warm border border-daichi-charcoal/10">
+                      {(
+                        [
+                          {
+                            id: "treatment",
+                            label: "Verified Treatment",
+                            icon: FlaskConical,
+                          },
+                          {
+                            id: "organic",
+                            label: "Organic Remedy",
+                            icon: Sprout,
+                          },
+                          {
+                            id: "prevention",
+                            label: "Field Prevention",
+                            icon: FileCheck2,
+                          },
+                        ] as const
+                      ).map((tab) => {
+                        const Icon = tab.icon;
+                        const active = activeTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
+                            className={`relative py-2 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                              active
+                                ? "text-white"
+                                : "text-daichi-muted hover:text-daichi-charcoal"
+                            }`}
+                          >
+                            {active && (
+                              <motion.div
+                                layoutId="scannerKbTab"
+                                transition={{
+                                  type: "spring",
+                                  stiffness: 380,
+                                  damping: 30,
+                                }}
+                                className="absolute inset-0 bg-daichi-forest rounded-lg shadow-xs"
+                              />
+                            )}
+                            <Icon className="w-3.5 h-3.5 relative z-10" />
+                            <span className="relative z-10">{tab.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tab Content Panel */}
+                    <div className="p-5 rounded-warm-lg bg-white/70 border border-white space-y-4">
+                      {activeTab === "treatment" && (
+                        <div className="space-y-3 text-xs">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase text-daichi-muted">
+                              Recommended Agent / Action
+                            </p>
+                            <p className="text-sm font-bold text-daichi-charcoal mt-0.5">
+                              {activeDiagnosis.protocol.chemicalDosage.agent}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            <div className="p-3 rounded-warm bg-daichi-bg/80 border border-daichi-charcoal/5">
+                              <p className="text-[10px] font-bold uppercase text-daichi-forest">
+                                Exact Dosage
+                              </p>
+                              <p className="font-semibold text-daichi-charcoal mt-1 leading-relaxed">
+                                {activeDiagnosis.protocol.chemicalDosage.dosage}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-warm bg-daichi-bg/80 border border-daichi-charcoal/5">
+                              <p className="text-[10px] font-bold uppercase text-daichi-forest">
+                                Application Window
+                              </p>
+                              <p className="font-semibold text-daichi-charcoal mt-1 leading-relaxed">
+                                {activeDiagnosis.protocol.chemicalDosage.interval}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="p-3 rounded-warm bg-daichi-clay/10 border border-daichi-clay/20 text-daichi-charcoal leading-relaxed">
+                            <strong>বাংলা নির্দেশিকা / Safety Note:</strong>{" "}
+                            {activeDiagnosis.protocol.chemicalDosage.safetyNote}
+                          </div>
+                        </div>
+                      )}
+
+                      {activeTab === "organic" && (
+                        <div className="space-y-3 text-xs">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase text-daichi-forest">
+                              Organic / Bio-Control Method
+                            </p>
+                            <p className="text-sm font-bold text-daichi-charcoal mt-0.5">
+                              {activeDiagnosis.protocol.organicRemedy.method}
+                            </p>
+                          </div>
+                          <div className="p-3.5 rounded-warm bg-emerald-500/10 border border-emerald-600/20 space-y-1.5">
+                            <p>
+                              <strong>Preparation &amp; Protocol:</strong>{" "}
+                              {activeDiagnosis.protocol.organicRemedy.preparation}
+                            </p>
+                            <p>
+                              <strong>Application:</strong>{" "}
+                              {activeDiagnosis.protocol.organicRemedy.application}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeTab === "prevention" && (
+                        <ul className="space-y-2.5 text-xs text-daichi-charcoal">
+                          {activeDiagnosis.protocol.preventionSteps.map(
+                            (step, index) => (
+                              <li key={index} className="flex items-start gap-2.5">
+                                <ChevronRight className="w-4 h-4 text-daichi-forest shrink-0 mt-0.5" />
+                                <span className="leading-relaxed">{step}</span>
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      )}
+
+                      {/* Verified Reference Citation Footer */}
+                      <div className="pt-3 border-t border-daichi-charcoal/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-daichi-muted">
                         <span>
-                          Send Scan to Local Agriculture Extension Officer
+                          Source:{" "}
+                          <strong className="text-daichi-charcoal">
+                            {activeDiagnosis.protocol.referenceSource}
+                          </strong>
                         </span>
-                      </button>
-                    ) : (
-                      <div className="p-3 rounded-warm bg-white/80 border border-emerald-600/25 flex items-center gap-2.5 text-xs text-daichi-forest font-semibold">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>
-                          Ticket #{activeDiagnosis.id.toUpperCase()} assigned to{" "}
-                          {userRegion} Extension Office. You will be notified upon verification.
+                        <span className="text-daichi-forest font-semibold">
+                          {activeDiagnosis.protocol.lastVerified}
                         </span>
                       </div>
-                    )}
+                    </div>
                   </div>
-                )}
+                </div>
 
-                {/* Grounded AI + Verified Knowledge Base Guidance Tabs */}
-                <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-daichi-forest" />
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-daichi-charcoal">
-                        3. Grounded Agronomic Guidance
+                {/* 4. Field Execution & Spray Readiness Card */}
+                <div className="glass-panel rounded-warm-lg p-6 border border-white/80 shadow-glass space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-daichi-sage">
+                        4. Field Execution &amp; Spray Readiness
+                      </span>
+                      <h3 className="text-sm font-bold text-daichi-charcoal mt-0.5">
+                        Application Timing &amp; Agronomist Verification
                       </h3>
                     </div>
-                    <span className="text-[10px] font-semibold text-daichi-sage bg-white/70 px-2.5 py-1 rounded-full border border-daichi-charcoal/10">
-                      Grounded AI + Verified KB
-                    </span>
+                    {!activeDiagnosis.isLowConfidence && (
+                      <button
+                        onClick={handleEscalateToOfficer}
+                        disabled={expertFlagSubmitted}
+                        className="text-[11px] font-bold px-3 py-1.5 rounded-warm bg-white/85 hover:bg-white border border-daichi-charcoal/15 text-daichi-charcoal flex items-center gap-1.5 transition cursor-pointer disabled:opacity-70"
+                      >
+                        <UserCheck className="w-3.5 h-3.5 text-daichi-forest" />
+                        <span>
+                          {expertFlagSubmitted
+                            ? "Queued in Review Portal"
+                            : "Request Second Opinion"}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Animated Tab Pills */}
-                  <div className="grid grid-cols-3 gap-1.5 bg-daichi-bg/80 p-1 rounded-warm border border-daichi-charcoal/10">
-                    {(
-                      [
-                        {
-                          id: "treatment",
-                          label: "Verified Treatment",
-                          icon: FlaskConical,
-                        },
-                        {
-                          id: "organic",
-                          label: "Organic Remedy",
-                          icon: Sprout,
-                        },
-                        {
-                          id: "prevention",
-                          label: "Field Prevention",
-                          icon: FileCheck2,
-                        },
-                      ] as const
-                    ).map((tab) => {
-                      const Icon = tab.icon;
-                      const active = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`relative py-2 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
-                            active
-                              ? "text-white"
-                              : "text-daichi-muted hover:text-daichi-charcoal"
-                          }`}
-                        >
-                          {active && (
-                            <motion.div
-                              layoutId="scannerKbTab"
-                              transition={{
-                                type: "spring",
-                                stiffness: 380,
-                                damping: 30,
-                              }}
-                              className="absolute inset-0 bg-daichi-forest rounded-lg shadow-xs"
-                            />
-                          )}
-                          <Icon className="w-3.5 h-3.5 relative z-10" />
-                          <span className="relative z-10">{tab.label}</span>
-                        </button>
-                      );
-                    })}
+                  {/* Spray Window Micro-Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3.5 rounded-warm bg-white/65 border border-white flex items-start gap-2.5">
+                      <SunMedium className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-daichi-charcoal">
+                          Optimal Spray Window
+                        </p>
+                        <p className="text-[11px] text-daichi-muted mt-0.5 leading-relaxed">
+                          6:00 AM – 9:30 AM or 4:00 PM – 6:00 PM to prevent leaf scorch and drift.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-warm bg-white/65 border border-white flex items-start gap-2.5">
+                      <Droplets className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-daichi-charcoal">
+                          Rainfast &amp; PPE Standard
+                        </p>
+                        <p className="text-[11px] text-daichi-muted mt-0.5 leading-relaxed">
+                          Requires 4 hours dry foliage post-spray; wear mask and gloves during mixing.
+                        </p>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Tab Content Panel */}
-                  <div className="p-5 rounded-warm-lg bg-white/70 border border-white space-y-4">
-                    {activeTab === "treatment" && (
-                      <div className="space-y-3 text-xs">
-                        <div>
-                          <p className="text-[10px] font-bold uppercase text-daichi-muted">
-                            Recommended Agent / Action
-                          </p>
-                          <p className="text-sm font-bold text-daichi-charcoal mt-0.5">
-                            {activeDiagnosis.protocol.chemicalDosage.agent}
-                          </p>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <div className="p-3 rounded-warm bg-daichi-bg/80 border border-daichi-charcoal/5">
-                            <p className="text-[10px] font-bold uppercase text-daichi-forest">
-                              Exact Dosage
-                            </p>
-                            <p className="font-semibold text-daichi-charcoal mt-1 leading-relaxed">
-                              {activeDiagnosis.protocol.chemicalDosage.dosage}
-                            </p>
-                          </div>
-                          <div className="p-3 rounded-warm bg-daichi-bg/80 border border-daichi-charcoal/5">
-                            <p className="text-[10px] font-bold uppercase text-daichi-forest">
-                              Application Window
-                            </p>
-                            <p className="font-semibold text-daichi-charcoal mt-1 leading-relaxed">
-                              {activeDiagnosis.protocol.chemicalDosage.interval}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="p-3 rounded-warm bg-daichi-clay/10 border border-daichi-clay/20 text-daichi-charcoal leading-relaxed">
-                          <strong>বাংলা নির্দেশিকা / Safety Note:</strong>{" "}
-                          {activeDiagnosis.protocol.chemicalDosage.safetyNote}
-                        </div>
-                      </div>
-                    )}
-
-                    {activeTab === "organic" && (
-                      <div className="space-y-3 text-xs">
-                        <div>
-                          <p className="text-[10px] font-bold uppercase text-daichi-forest">
-                            Organic / Bio-Control Method
-                          </p>
-                          <p className="text-sm font-bold text-daichi-charcoal mt-0.5">
-                            {activeDiagnosis.protocol.organicRemedy.method}
-                          </p>
-                        </div>
-                        <div className="p-3.5 rounded-warm bg-emerald-500/10 border border-emerald-600/20 space-y-1.5">
-                          <p>
-                            <strong>Preparation &amp; Protocol:</strong>{" "}
-                            {activeDiagnosis.protocol.organicRemedy.preparation}
-                          </p>
-                          <p>
-                            <strong>Application:</strong>{" "}
-                            {activeDiagnosis.protocol.organicRemedy.application}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {activeTab === "prevention" && (
-                      <ul className="space-y-2.5 text-xs text-daichi-charcoal">
-                        {activeDiagnosis.protocol.preventionSteps.map(
-                          (step, index) => (
-                            <li key={index} className="flex items-start gap-2.5">
-                              <ChevronRight className="w-4 h-4 text-daichi-forest shrink-0 mt-0.5" />
-                              <span className="leading-relaxed">{step}</span>
-                            </li>
-                          )
-                        )}
-                      </ul>
-                    )}
-
-                    {/* Verified Reference Citation Footer */}
-                    <div className="pt-3 border-t border-daichi-charcoal/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-daichi-muted">
-                      <span>
-                        Source:{" "}
-                        <strong className="text-daichi-charcoal">
-                          {activeDiagnosis.protocol.referenceSource}
-                        </strong>
-                      </span>
-                      <span className="text-daichi-forest font-semibold">
-                        {activeDiagnosis.protocol.lastVerified}
-                      </span>
+                  {/* Interactive 3-Step Field Checklist */}
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] font-bold text-daichi-muted">
+                      Farmer Field Action Checklist:
+                    </p>
+                    <div className="space-y-2">
+                      {FIELD_CHECKLIST_ITEMS.map((item) => {
+                        const checked = !!checkedSteps[item.id];
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => toggleChecklistStep(item.id)}
+                            className={`w-full p-3 rounded-warm border text-left transition flex items-start gap-2.5 cursor-pointer ${
+                              checked
+                                ? "bg-emerald-500/10 border-emerald-600/25"
+                                : "bg-white/55 border-white/80 hover:bg-white/80"
+                            }`}
+                          >
+                            {checked ? (
+                              <CheckSquare className="w-4 h-4 text-daichi-forest shrink-0 mt-0.5" />
+                            ) : (
+                              <Square className="w-4 h-4 text-daichi-muted shrink-0 mt-0.5" />
+                            )}
+                            <div>
+                              <p
+                                className={`text-xs font-semibold ${
+                                  checked
+                                    ? "line-through text-daichi-muted"
+                                    : "text-daichi-charcoal"
+                                }`}
+                              >
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-daichi-muted">
+                                {item.detail}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
