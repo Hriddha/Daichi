@@ -9,6 +9,7 @@ import {
   Leaf,
   Sprout,
   Store,
+  UserCheck,
   Mail,
   Lock,
   User,
@@ -19,28 +20,54 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-type UserRole = "farmer" | "bidder";
+type UserRole = "farmer" | "bidder" | "agronomist";
 type AuthMode = "login" | "register";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
 function AgritechStoryIllustration({ role }: { role: UserRole }) {
-  const isFarmer = role === "farmer";
+  const gradientClass =
+    role === "farmer"
+      ? "bg-gradient-to-br from-[#233D32] via-[#2D4A3E] to-[#3E6353]"
+      : role === "bidder"
+      ? "bg-gradient-to-br from-[#2C3639] via-[#3F4E4F] to-[#2D4A3E]"
+      : "bg-gradient-to-br from-[#1B3B36] via-[#28524A] to-[#3A6B5C]";
+
+  const portalBadge =
+    role === "farmer"
+      ? "Farmer Portal • কৃষক"
+      : role === "bidder"
+      ? "Buyer Portal • ক্রেতা"
+      : "Agronomist Portal • কৃষি কর্মকর্তা";
+
+  const headline =
+    role === "farmer"
+      ? "Sell Harvests Directly & Keep Every Taka You Earn."
+      : role === "bidder"
+      ? "Source Verified Crops Directly from Farm Gates."
+      : "Verify Field Diagnostics & Guide Smallholder Farmers.";
+
+  const subtext =
+    role === "farmer"
+      ? "Compare real-time buyer bids, auto-sync receipts to your finance ledger, and protect crops with AI leaf diagnostics."
+      : role === "bidder"
+      ? "Place transparent bids on graded paddy, potatoes, and seasonal produce with traceable harvest dates and delivery tracking."
+      : "Inspect low-confidence leaf scans, confirm plant pathology against BARI/BRRI manuals, and release safe chemical dosages.";
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden p-8 md:p-10 flex flex-col justify-between transition-colors duration-700 ${
-        isFarmer
-          ? "bg-gradient-to-br from-[#233D32] via-[#2D4A3E] to-[#3E6353]"
-          : "bg-gradient-to-br from-[#2C3639] via-[#3F4E4F] to-[#2D4A3E]"
-      } text-white`}
+      className={`relative h-full w-full overflow-hidden p-8 md:p-10 flex flex-col justify-between transition-colors duration-700 ${gradientClass} text-white`}
     >
       <motion.div
         animate={{ scale: [1, 1.08, 1], opacity: [0.45, 0.65, 0.45] }}
         transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
         className={`absolute -top-16 -right-16 w-72 h-72 rounded-full blur-3xl pointer-events-none ${
-          isFarmer ? "bg-amber-300/30" : "bg-emerald-300/25"
+          role === "farmer"
+            ? "bg-amber-300/30"
+            : role === "agronomist"
+            ? "bg-teal-300/30"
+            : "bg-emerald-300/25"
         }`}
       />
 
@@ -60,17 +87,17 @@ function AgritechStoryIllustration({ role }: { role: UserRole }) {
         </Link>
 
         <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold text-emerald-200">
-          {isFarmer ? "Farmer Portal • কৃষক" : "Buyer Portal • ক্রেতা"}
+          {portalBadge}
         </span>
       </div>
 
       <div className="relative z-10 my-6 flex items-center justify-center">
         <svg viewBox="0 0 380 250" className="w-full max-w-sm drop-shadow-xl">
           <motion.circle
-            cx={isFarmer ? "285" : "95"}
+            cx={role === "farmer" ? "285" : role === "agronomist" ? "190" : "95"}
             cy="58"
             r="32"
-            fill={isFarmer ? "#F4C97B" : "#9AD0C2"}
+            fill={role === "farmer" ? "#F4C97B" : role === "agronomist" ? "#83C5BE" : "#9AD0C2"}
             opacity="0.85"
             animate={{ y: [0, -5, 0] }}
             transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
@@ -129,17 +156,17 @@ function AgritechStoryIllustration({ role }: { role: UserRole }) {
             <circle cx="32" cy="33" r="11" fill="#E9C46A" />
             <circle cx="49" cy="30" r="13" fill="#8AB17D" />
             <circle cx="65" cy="34" r="10" fill="#F4A261" />
-            <rect x="26" y="54" width="44" height="18" rx="6" fill="#FAF8F5" />
+            <rect x="22" y="54" width="52" height="18" rx="6" fill="#FAF8F5" />
             <text
               x="48"
               y="66"
               textAnchor="middle"
               fill="#2D4A3E"
-              fontSize="9"
+              fontSize="8.5"
               fontWeight="bold"
               fontFamily="sans-serif"
             >
-              ৳ DIRECT
+              {role === "agronomist" ? "BARI • IPM" : "৳ DIRECT"}
             </text>
           </g>
 
@@ -176,14 +203,10 @@ function AgritechStoryIllustration({ role }: { role: UserRole }) {
           className="relative z-10 space-y-2.5"
         >
           <h2 className="text-2xl font-extrabold leading-snug tracking-tight">
-            {isFarmer
-              ? "Sell Harvests Directly & Keep Every Taka You Earn."
-              : "Source Verified Crops Directly from Farm Gates."}
+            {headline}
           </h2>
           <p className="text-xs text-emerald-100/80 leading-relaxed">
-            {isFarmer
-              ? "Compare real-time buyer bids, auto-sync receipts to your finance ledger, and protect crops with AI leaf diagnostics."
-              : "Place transparent bids on graded paddy, potatoes, and seasonal produce with traceable harvest dates and delivery tracking."}
+            {subtext}
           </p>
         </motion.div>
       </AnimatePresence>
@@ -208,14 +231,17 @@ function LoginContent() {
 
   const completeAuthSession = (data: {
     access_token: string;
-    user: { full_name: string; email: string; role: UserRole; region_or_org?: string };
+    user: { id: number; full_name: string; email: string; role: UserRole; region_or_org?: string };
   }) => {
     localStorage.setItem("daichi_token", data.access_token);
     localStorage.setItem("daichi_user", JSON.stringify(data.user));
     setSuccessMsg(`Welcome, ${data.user.full_name}! Redirecting to workspace...`);
 
+    const destination =
+      data.user.role === "agronomist" ? "/reviews" : "/marketplace";
+
     setTimeout(() => {
-      router.push("/marketplace");
+      router.push(destination);
     }, 650);
   };
 
@@ -259,7 +285,6 @@ function LoginContent() {
     }
   };
 
-  // Real Google Identity Services Callback
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -298,6 +323,13 @@ function LoginContent() {
   const isGoogleConfigured =
     GOOGLE_CLIENT_ID && !GOOGLE_CLIENT_ID.startsWith("your-google");
 
+  const roleTitle =
+    role === "farmer"
+      ? "Farmer"
+      : role === "bidder"
+      ? "Bidder"
+      : "Agronomist";
+
   return (
     <div className="min-h-screen bg-daichi-bg text-daichi-charcoal flex items-center justify-center p-4 md:p-8 relative overflow-hidden">
       <div className="fixed -top-28 -left-28 w-96 h-96 bg-daichi-sand/70 rounded-full blur-3xl pointer-events-none" />
@@ -314,16 +346,17 @@ function LoginContent() {
         </div>
 
         <div className="lg:col-span-6 p-7 sm:p-10 md:p-12 flex flex-col justify-center space-y-6 bg-[#FCFBF9]">
-          {/* Dual-Role Switcher */}
+          {/* Three-Role Switcher */}
           <div className="space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-daichi-muted block">
               Select Account Mode
             </span>
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-warm bg-daichi-sand/50 border border-daichi-charcoal/5">
+            <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-warm bg-daichi-sand/50 border border-daichi-charcoal/5">
               {(
                 [
                   { id: "farmer", title: "Farmer", bn: "কৃষক", icon: Sprout },
-                  { id: "bidder", title: "Bidder / Buyer", bn: "ক্রেতা", icon: Store },
+                  { id: "bidder", title: "Bidder", bn: "ক্রেতা", icon: Store },
+                  { id: "agronomist", title: "Agronomist", bn: "কৃষিবিদ", icon: UserCheck },
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -336,7 +369,7 @@ function LoginContent() {
                       setRole(item.id);
                       setErrorMsg(null);
                     }}
-                    className={`relative py-2.5 px-3 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`relative py-2.5 px-2 rounded-xl text-xs font-bold transition-colors flex flex-col sm:flex-row items-center justify-center gap-1.5 cursor-pointer ${
                       active
                         ? "text-white"
                         : "text-daichi-charcoal hover:text-daichi-forest"
@@ -349,11 +382,11 @@ function LoginContent() {
                         className="absolute inset-0 bg-daichi-forest rounded-xl shadow-sm"
                       />
                     )}
-                    <Icon className="w-4 h-4 relative z-10" />
-                    <span className="relative z-10">
+                    <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                    <span className="relative z-10 text-center leading-tight">
                       {item.title}{" "}
                       <span
-                        className={`font-normal ${
+                        className={`block sm:inline text-[10px] font-normal ${
                           active ? "text-emerald-200" : "text-daichi-muted"
                         }`}
                       >
@@ -369,11 +402,13 @@ function LoginContent() {
           <div>
             <h1 className="text-2xl font-extrabold text-daichi-charcoal tracking-tight">
               {mode === "login"
-                ? `Sign in as ${role === "farmer" ? "a Farmer" : "a Bidder"}`
-                : `Create ${role === "farmer" ? "Farmer" : "Bidder"} Account`}
+                ? `Sign in as ${role === "agronomist" ? "an Agronomist" : `a ${roleTitle}`}`
+                : `Create ${roleTitle} Account`}
             </h1>
             <p className="text-xs text-daichi-muted mt-1">
-              {mode === "login"
+              {role === "agronomist"
+                ? "Review low-confidence crop scans and issue verified BARI/BRRI dosage guidance."
+                : mode === "login"
                 ? "Access your listings, deterministic ledger, and live market bids."
                 : "Join Daichi to trade directly without middlemen."}
             </p>
@@ -406,7 +441,7 @@ function LoginContent() {
           <div className="relative flex items-center justify-center">
             <div className="border-t border-daichi-charcoal/10 w-full" />
             <span className="bg-[#FCFBF9] px-3 text-[11px] text-daichi-muted shrink-0">
-              or use email & password
+              or use email &amp; password
             </span>
             <div className="border-t border-daichi-charcoal/10 w-full" />
           </div>
@@ -438,7 +473,11 @@ function LoginContent() {
                       type="text"
                       required
                       placeholder={
-                        role === "farmer" ? "e.g., Abdul Karim" : "e.g., Rahim Traders"
+                        role === "farmer"
+                          ? "e.g., Abdul Karim"
+                          : role === "bidder"
+                          ? "e.g., Rahim Traders"
+                          : "e.g., Dr. Rafiqul Islam"
                       }
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
@@ -449,14 +488,22 @@ function LoginContent() {
 
                 <div>
                   <label className="block font-semibold text-daichi-charcoal mb-1">
-                    {role === "farmer" ? "District / Upazila" : "Business / Market"}
+                    {role === "farmer"
+                      ? "District / Upazila"
+                      : role === "bidder"
+                      ? "Business / Market"
+                      : "Extension Office / Lab"}
                   </label>
                   <div className="relative">
                     <MapPin className="w-3.5 h-3.5 text-daichi-muted absolute left-3.5 top-3" />
                     <input
                       type="text"
                       placeholder={
-                        role === "farmer" ? "e.g., Bogura Sadar" : "e.g., Karwan Bazar"
+                        role === "farmer"
+                          ? "e.g., Bogura Sadar"
+                          : role === "bidder"
+                          ? "e.g., Karwan Bazar"
+                          : "e.g., DAE Bogura / BARI"
                       }
                       value={regionOrOrg}
                       onChange={(e) => setRegionOrOrg(e.target.value)}
@@ -511,8 +558,8 @@ function LoginContent() {
                 {loading
                   ? "Authenticating..."
                   : mode === "login"
-                  ? `Sign In as ${role === "farmer" ? "Farmer" : "Bidder"}`
-                  : `Register ${role === "farmer" ? "Farmer" : "Bidder"} Account`}
+                  ? `Sign In as ${roleTitle}`
+                  : `Register ${roleTitle} Account`}
               </span>
               <ArrowRight className="w-4 h-4 text-emerald-300" />
             </button>
