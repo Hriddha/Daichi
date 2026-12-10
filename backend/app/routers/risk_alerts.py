@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -32,8 +33,9 @@ router = APIRouter(prefix="/api/risk-alerts", tags=["Harvest Weather Risk"])
 
 GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemini-2.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
 ]
 
 # Bangladesh regional coordinates for fast, reliable Open-Meteo lookups
@@ -554,8 +556,10 @@ def _generate_llm_harvest_plan(
             "Generate the bilingual headline, executive action plan, and 3 prioritized checklist actions."
         )
 
-        client = genai.Client(api_key=api_key)
-        for model_name in GEMINI_MODELS:
+    client = genai.Client(api_key=api_key)
+    for model_name in GEMINI_MODELS:
+        # Retry once on transient 503 capacity spikes before failing over to the next 3.x model
+        for attempt in range(2):
             try:
                 response = client.models.generate_content(
                     model=model_name,
@@ -575,11 +579,15 @@ def _generate_llm_harvest_plan(
                         parsed.action_plan_en,
                         parsed.action_plan_bn,
                         parsed.checklist,
-                        "gemini_live",
+                        f"gemini_live ({model_name})",
                     )
             except Exception as exc:
-                print(f"[Daichi Risk LLM Fallback - {model_name}] {exc}")
-                continue
+                err_str = str(exc)
+                print(f"[Daichi Risk LLM Fallback - {model_name} (try {attempt + 1})] {err_str}")
+                if "503" in err_str or "UNAVAILABLE" in err_str:
+                    time.sleep(1.5)
+                    continue
+                break  # Immediately move to next model on 404/400 errors
     # Deterministic fallback plan when offline or API key unset
     is_elevated = risk_level in ("HIGH", "CRITICAL")
     headline_en = (

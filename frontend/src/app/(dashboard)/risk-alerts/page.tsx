@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -139,6 +139,7 @@ export default function HarvestRiskAlertsPage() {
   const [completedTasks, setCompletedTasks] = useState<Record<number, boolean>>({});
   const [loggingTaskIdx, setLoggingTaskIdx] = useState<number | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const initialLoadRef = useRef(false);
 
   const loadOverview = useCallback(async () => {
     const token = localStorage.getItem("daichi_token");
@@ -176,6 +177,8 @@ export default function HarvestRiskAlertsPage() {
   }, []);
 
   useEffect(() => {
+    if (initialLoadRef.current) return;
+    initialLoadRef.current = true;
     loadOverview();
   }, [loadOverview]);
 
@@ -609,8 +612,8 @@ export default function HarvestRiskAlertsPage() {
                   </span>
                 </div>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-daichi-forest/10 text-daichi-forest">
-                  {data.llm_status === "gemini_live"
-                    ? "Live Gemini AI • Grounded on Rule Engine"
+                  {data.llm_status?.startsWith("gemini_live")
+                    ? `Live Gemini AI • ${data.llm_status.replace("gemini_live ", "")}`
                     : "Deterministic Rule Engine Mode"}
                 </span>
               </div>
