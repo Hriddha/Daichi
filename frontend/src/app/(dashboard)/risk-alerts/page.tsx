@@ -1,885 +1,824 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence, useSpring, useTransform } from "framer-motion";
-import { useDaichi } from "@/app/context/DaichiContext";
+import { motion } from "framer-motion";
 import {
   CloudRain,
   Wind,
   Droplets,
-  Thermometer,
   AlertTriangle,
   ShieldCheck,
   Sparkles,
   CheckCircle2,
   Circle,
-  ArrowRight,
   RefreshCw,
+  ArrowUpRight,
+  Wallet,
+  Store,
   MapPin,
-  Layers,
-  CalendarClock,
   SlidersHorizontal,
+  History,
+  Coins,
 } from "lucide-react";
 
-// --- Types ---
-type WeatherScenarioId = "forecast-rain" | "severe-squall" | "optimal-dry";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-interface DayForecast {
-  day: string;
-  date: string;
-  condition: string;
-  rainfallMm: number;
-  windKmh: number;
-  humidityPct: number;
-  tempRange: string;
+interface RuleAuditItem {
+  rule_id: string;
+  rule_name: string;
+  rule_name_bn: string;
+  triggered: boolean;
+  measured_value: string;
+  threshold_label: string;
+  points_added: number;
+  max_points: number;
+  impact_summary: string;
+  impact_summary_bn: string;
 }
 
-interface WeatherScenario {
-  id: WeatherScenarioId;
-  label: string;
-  badge: string;
+interface ActionChecklistItem {
+  priority: "URGENT" | "RECOMMENDED" | "PREVENTIVE" | string;
+  title_en: string;
+  title_bn: string;
+  detail_en: string;
+  detail_bn: string;
+  suggested_expense_bdt: number | null;
+}
+
+interface WeatherTelemetry {
+  source_label: string;
+  weather_mode: "live" | "cyclone" | "dry_window" | string;
+  resolved_location: string;
+  latitude: number;
+  longitude: number;
+  rainfall_72h_mm: number;
+  max_wind_kmh: number;
+  mean_humidity_pct: number;
+  max_temp_c: number;
+  daily_breakdown: {
+    day: string;
+    rain_mm: number;
+    wind_kmh: number;
+    humidity_pct: number;
+  }[];
+}
+
+interface ListingSummaryItem {
+  id: number;
+  crop_name: string;
+  quantity_kg: number;
+  asking_price_per_kg: number;
+  total_value_bdt: number;
+  harvest_date: string;
   region: string;
-  summary: string;
-  totalRainfall72h: number;
-  peakWindKmh: number;
-  avgHumidityPct: number;
-  soilSaturationPct: number;
-  daily: DayForecast[];
+  status: string;
 }
 
-interface RuleTrigger {
-  ruleCode: string;
-  description: string;
-  observedValue: string;
-  threshold: string;
-  weightAdded: number;
+interface RiskHistoryItem {
+  id: number;
+  crop_name: string;
+  region: string;
+  weather_mode: string;
+  risk_score: number;
+  risk_level: string;
+  exposed_value_bdt: number;
+  created_at: string;
 }
 
-interface MitigationStep {
-  id: string;
-  titleEn: string;
-  titleBn: string;
-  detailEn: string;
-  detailBn: string;
-  urgency: "Immediate" | "Within 24h" | "Preventive";
-  linkedRoute?: {
-    label: string;
-    href: string;
-  };
+interface RiskEvaluationResponse {
+  assessment_id: number | null;
+  crop_name: string;
+  crop_category: string;
+  region: string;
+  harvest_date: string;
+  days_to_harvest: number;
+  quantity_kg: number;
+  asking_price_per_kg: number;
+  exposed_value_bdt: number;
+  at_risk_loss_bdt: number;
+  risk_score: number;
+  risk_level: "LOW" | "MODERATE" | "HIGH" | "CRITICAL" | string;
+  telemetry: WeatherTelemetry;
+  rule_audit: RuleAuditItem[];
+  headline_en: string;
+  headline_bn: string;
+  action_plan_en: string;
+  action_plan_bn: string;
+  checklist: ActionChecklistItem[];
+  llm_status: string;
+  active_listings: ListingSummaryItem[];
+  recent_assessments: RiskHistoryItem[];
 }
 
-// --- Deterministic Weather Telemetry Scenarios (Open-Meteo Schema) ---
-const WEATHER_SCENARIOS: Record<WeatherScenarioId, WeatherScenario> = {
-  "forecast-rain": {
-    id: "forecast-rain",
-    label: "Live 72h Forecast (Heavy Rain)",
-    badge: "Active Alert",
-    region: "Bogura Sadar • 24.85°N, 89.37°E",
-    summary: "Low-pressure trough bringing 54mm rainfall and 88% humidity over the next 72 hours.",
-    totalRainfall72h: 54,
-    peakWindKmh: 32,
-    avgHumidityPct: 88,
-    soilSaturationPct: 84,
-    daily: [
-      {
-        day: "Tomorrow",
-        date: "Nov 22",
-        condition: "Moderate Showers",
-        rainfallMm: 18,
-        windKmh: 24,
-        humidityPct: 85,
-        tempRange: "21°–26°C",
-      },
-      {
-        day: "Monday",
-        date: "Nov 23",
-        condition: "Heavy Downpour",
-        rainfallMm: 28,
-        windKmh: 32,
-        humidityPct: 92,
-        tempRange: "20°–24°C",
-      },
-      {
-        day: "Tuesday",
-        date: "Nov 24",
-        condition: "Overcast & Humid",
-        rainfallMm: 8,
-        windKmh: 18,
-        humidityPct: 87,
-        tempRange: "21°–27°C",
-      },
-    ],
-  },
-  "severe-squall": {
-    id: "severe-squall",
-    label: "Simulate Cyclone / Squall",
-    badge: "Extreme Test",
-    region: "Bogura Sadar • 24.85°N, 89.37°E",
-    summary: "Severe convective squall with 58 km/h wind gusts and 86mm intense rainfall.",
-    totalRainfall72h: 86,
-    peakWindKmh: 58,
-    avgHumidityPct: 94,
-    soilSaturationPct: 95,
-    daily: [
-      {
-        day: "Tomorrow",
-        date: "Nov 22",
-        condition: "Gusty Squalls",
-        rainfallMm: 42,
-        windKmh: 58,
-        humidityPct: 95,
-        tempRange: "19°–23°C",
-      },
-      {
-        day: "Monday",
-        date: "Nov 23",
-        condition: "Waterlogging Rain",
-        rainfallMm: 34,
-        windKmh: 44,
-        humidityPct: 94,
-        tempRange: "19°–22°C",
-      },
-      {
-        day: "Tuesday",
-        date: "Nov 24",
-        condition: "Residual Drizzle",
-        rainfallMm: 10,
-        windKmh: 22,
-        humidityPct: 91,
-        tempRange: "20°–25°C",
-      },
-    ],
-  },
-  "optimal-dry": {
-    id: "optimal-dry",
-    label: "Simulate Dry Harvest Window",
-    badge: "Low Risk Test",
-    region: "Bogura Sadar • 24.85°N, 89.37°E",
-    summary: "Clear post-monsoon skies with dry northwesterly breeze ideal for harvesting & sun-drying.",
-    totalRainfall72h: 2,
-    peakWindKmh: 14,
-    avgHumidityPct: 62,
-    soilSaturationPct: 41,
-    daily: [
-      {
-        day: "Tomorrow",
-        date: "Nov 22",
-        condition: "Clear & Sunny",
-        rainfallMm: 0,
-        windKmh: 12,
-        humidityPct: 60,
-        tempRange: "18°–28°C",
-      },
-      {
-        day: "Monday",
-        date: "Nov 23",
-        condition: "Dry Breeze",
-        rainfallMm: 0,
-        windKmh: 14,
-        humidityPct: 61,
-        tempRange: "18°–29°C",
-      },
-      {
-        day: "Tuesday",
-        date: "Nov 24",
-        condition: "Partly Cloudy",
-        rainfallMm: 2,
-        windKmh: 11,
-        humidityPct: 65,
-        tempRange: "19°–28°C",
-      },
-    ],
-  },
-};
+type WeatherMode = "live" | "cyclone" | "dry_window";
 
-// --- Animated Risk Score Number ---
-function AnimatedRiskScore({ value }: { value: number }) {
-  const spring = useSpring(value, { mass: 0.8, stiffness: 95, damping: 18 });
-  const display = useTransform(spring, (current) => Math.round(current).toString());
-
-  useEffect(() => {
-    spring.set(value);
-  }, [value, spring]);
-
-  return <motion.span className="tabular-nums">{display}</motion.span>;
+function formatBDT(amount: number): string {
+  return `৳${Math.round(amount).toLocaleString("en-IN")}`;
 }
 
 export default function HarvestRiskAlertsPage() {
-  const { harvests, listings } = useDaichi();
+  const [data, setData] = useState<RiskEvaluationResponse | null>(null);
+  const [lang, setLang] = useState<"en" | "bn">("en");
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>("live");
+  const [selectedListingId, setSelectedListingId] = useState<number | "custom">("custom");
 
-  const [selectedHarvestId, setSelectedHarvestId] = useState<string>(
-    harvests[0]?.id || "aman-2026"
-  );
-  const [scenarioId, setScenarioId] = useState<WeatherScenarioId>("forecast-rain");
-  const [adviceLang, setAdviceLang] = useState<"en" | "bn">("en");
-  const [isRefreshingAdvice, setIsRefreshingAdvice] = useState<boolean>(false);
-  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
+  // Custom simulation parameters (also auto-filled from selected listing)
+  const [customCrop, setCustomCrop] = useState<string>("BRRI Dhan-28 Paddy");
+  const [customRegion, setCustomRegion] = useState<string>("Bogura Sadar");
+  const [customQtyKg, setCustomQtyKg] = useState<string>("1200");
+  const [customPriceKg, setCustomPriceKg] = useState<string>("48");
+  const [customHarvestDate, setCustomHarvestDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 4);
+    return d.toISOString().split("T")[0];
+  });
 
-  const activeHarvest = useMemo(
-    () => harvests.find((h) => h.id === selectedHarvestId) || harvests[0],
-    [harvests, selectedHarvestId]
-  );
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+  const [completedTasks, setCompletedTasks] = useState<Record<number, boolean>>({});
+  const [loggingTaskIdx, setLoggingTaskIdx] = useState<number | null>(null);
+  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
-  const linkedListing = useMemo(
-    () => listings.find((l) => l.harvestId === selectedHarvestId),
-    [listings, selectedHarvestId]
-  );
-
-  const scenario = WEATHER_SCENARIOS[scenarioId];
-
-  // --- Deterministic Meteorological + Agronomic Rule Engine ---
-  const riskAssessment = useMemo(() => {
-    const isRice = selectedHarvestId === "aman-2026";
-    const triggers: RuleTrigger[] = [];
-    let score = 8; // Baseline environmental exposure
-
-    // Rule 1: 72-Hour Cumulative Rainfall Threshold
-    if (scenario.totalRainfall72h >= 50) {
-      const pts = isRice ? 44 : 48; // Root tubers (potato) suffer acute rot in saturated soil
-      score += pts;
-      triggers.push({
-        ruleCode: "R-RAIN-72H",
-        description: isRice
-          ? "Heavy rainfall during mature paddy harvest window (grain shattering & lodging risk)"
-          : "Excess rainfall exceeding potato ridge drainage capacity (tuber rot risk)",
-        observedValue: `${scenario.totalRainfall72h} mm`,
-        threshold: "> 35 mm / 72h",
-        weightAdded: pts,
-      });
-    } else if (scenario.totalRainfall72h >= 20) {
-      score += 24;
-      triggers.push({
-        ruleCode: "R-RAIN-MOD",
-        description: "Moderate precipitation disrupting field drying operations",
-        observedValue: `${scenario.totalRainfall72h} mm`,
-        threshold: "> 20 mm / 72h",
-        weightAdded: 24,
-      });
+  const loadOverview = useCallback(async () => {
+    const token = localStorage.getItem("daichi_token");
+    if (!token) {
+      setIsLoading(false);
+      return;
     }
 
-    // Rule 2: Wind Gust Lodging Threshold
-    if (scenario.peakWindKmh >= 45) {
-      const pts = isRice ? 32 : 16;
-      score += pts;
-      triggers.push({
-        ruleCode: "R-WIND-LODGE",
-        description: "High wind gusts capable of flattening standing ripe rice stalks",
-        observedValue: `${scenario.peakWindKmh} km/h`,
-        threshold: "> 45 km/h",
-        weightAdded: pts,
+    setIsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/risk-alerts/overview`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-    } else if (scenario.peakWindKmh >= 30) {
-      score += 14;
-      triggers.push({
-        ruleCode: "R-WIND-MOD",
-        description: "Brisk gusts increasing moisture lodging on heavy panicles",
-        observedValue: `${scenario.peakWindKmh} km/h`,
-        threshold: "> 30 km/h",
-        weightAdded: 14,
-      });
+      if (!res.ok) return;
+      const json: RiskEvaluationResponse = await res.json();
+      setData(json);
+
+      if (json.active_listings.length > 0) {
+        const firstOpen =
+          json.active_listings.find((l) => l.status === "Open") ||
+          json.active_listings[0];
+        setSelectedListingId(firstOpen.id);
+        setCustomCrop(firstOpen.crop_name);
+        setCustomRegion(firstOpen.region);
+        setCustomQtyKg(String(firstOpen.quantity_kg));
+        setCustomPriceKg(String(firstOpen.asking_price_per_kg));
+        setCustomHarvestDate(firstOpen.harvest_date);
+      } else {
+        setCustomCrop(json.crop_name);
+        setCustomRegion(json.region);
+      }
+    } finally {
+      setIsLoading(false);
     }
+  }, []);
 
-    // Rule 3: Post-Harvest Spoilage & Fungal Humidity Threshold
-    if (scenario.avgHumidityPct >= 85) {
-      score += 18;
-      triggers.push({
-        ruleCode: "R-HUM-MOLD",
-        description: "Sustained relative humidity > 85% accelerates fungal blight & grain discoloration",
-        observedValue: `${scenario.avgHumidityPct}% RH`,
-        threshold: "> 85% RH",
-        weightAdded: 18,
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  const runEvaluation = async (
+    overrideMode?: WeatherMode,
+    overrideListingId?: number | "custom"
+  ) => {
+    const token = localStorage.getItem("daichi_token");
+    if (!token) return;
+
+    const activeMode = overrideMode ?? weatherMode;
+    const activeTarget = overrideListingId ?? selectedListingId;
+
+    setIsEvaluating(true);
+    setBannerMessage(null);
+    setCompletedTasks({});
+
+    try {
+      const bodyPayload: Record<string, unknown> = {
+        weather_mode: activeMode,
+      };
+
+      if (activeTarget !== "custom") {
+        bodyPayload.listing_id = activeTarget;
+      } else {
+        bodyPayload.crop_name = customCrop.trim() || "BRRI Dhan-28 Paddy";
+        bodyPayload.region = customRegion.trim() || "Bogura Sadar";
+        bodyPayload.quantity_kg = Math.max(1, Number(customQtyKg) || 1000);
+        bodyPayload.asking_price_per_kg = Math.max(1, Number(customPriceKg) || 45);
+        bodyPayload.harvest_date = customHarvestDate;
+      }
+
+      const res = await fetch(`${API_BASE}/api/risk-alerts/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(bodyPayload),
       });
+
+      if (!res.ok) {
+        throw new Error("Could not run meteorological risk evaluation.");
+      }
+
+      const updated: RiskEvaluationResponse = await res.json();
+      setData(updated);
+      setBannerMessage(
+        `Saved Risk Assessment #${updated.assessment_id ?? "LIVE"} (${updated.risk_level} • ${updated.risk_score}/100) to PostgreSQL.`
+      );
+    } catch (err: unknown) {
+      setBannerMessage(
+        err instanceof Error ? err.message : "Evaluation failed."
+      );
+    } finally {
+      setIsEvaluating(false);
     }
-
-    const clampedScore = Math.min(98, score);
-    const level: "HIGH RISK" | "MODERATE RISK" | "LOW RISK" =
-      clampedScore >= 65
-        ? "HIGH RISK"
-        : clampedScore >= 35
-        ? "MODERATE RISK"
-        : "LOW RISK";
-
-    // Financial Exposure Calculation linked to Marketplace Listing
-    const lotKg = linkedListing?.quantityKg || (isRice ? 1800 : 1000);
-    const unitPrice = linkedListing?.askingPricePerKg || (isRice ? 48 : 23);
-    const totalCropValue = lotKg * unitPrice;
-    const estimatedLossAtRisk = Math.round(totalCropValue * (clampedScore / 100) * 0.42);
-
-    // Structured LLM Action Plan tailored to Crop + Weather Triggers
-    const steps: MitigationStep[] =
-      level === "LOW RISK"
-        ? [
-            {
-              id: "step-dry-1",
-              titleEn: "Proceed with Scheduled Harvest & Sun-Drying",
-              titleBn: "নির্ধারিত সময়ে ফসল কাটা ও রোদে শুকানো চালিয়ে যান",
-              detailEn: `Humidity at ${scenario.avgHumidityPct}% allows grain moisture to drop below 13% within 2 days of sun-drying.`,
-              detailBn: `বাতাসের আর্দ্রতা ${scenario.avgHumidityPct}% থাকায় ২ দিন রোদে শুকালেই আর্দ্রতা ১৩%-এর নিচে নামবে।`,
-              urgency: "Preventive",
-              linkedRoute: { label: "Compare Buyer Bids", href: "/marketplace" },
-            },
-            {
-              id: "step-dry-2",
-              titleEn: "Lock In Current High Buyer Offers",
-              titleBn: "বর্তমান ভালো বাজারদরে ক্রেতার অফার নিশ্চিত করুন",
-              detailEn:
-                "Dry-weather supply surges often soften local mandi prices next week. Accepting top bids now protects margin.",
-              detailBn:
-                "শুষ্ক আবহাওয়ায় বাজারে সরবরাহ বাড়লে দাম কমতে পারে। এখনই সেরা অফার গ্রহণ করে লাভ নিশ্চিত করুন।",
-              urgency: "Within 24h",
-              linkedRoute: { label: "Open Marketplace", href: "/marketplace" },
-            },
-          ]
-        : isRice
-        ? [
-            {
-              id: "step-rice-1",
-              titleEn: "Reap Mature Panicles Immediately Before Monday Downpour",
-              titleBn: "সোমবারের ভারী বৃষ্টির আগেই পাকা ধান কেটে ফেলুন",
-              detailEn: `With ${scenario.totalRainfall72h}mm rain forecast, harvesting ripe BRRI Dhan-28 48 hours early prevents grain shattering and stalk lodging.`,
-              detailBn: `আগামী ৭২ ঘণ্টায় ${scenario.totalRainfall72h} মি.মি. বৃষ্টির পূর্বাভাস রয়েছে। ৪৮ ঘণ্টা আগে ধান কাটলে ঝরে পড়া ও হেলে পড়া রোধ হবে।`,
-              urgency: "Immediate",
-              linkedRoute: { label: "Log Labor Crew in Ledger", href: "/ledger" },
-            },
-            {
-              id: "step-rice-2",
-              titleEn: "Cut Perimeter Bund Channels to Drain Standing Water",
-              titleBn: "জমির আইল কেটে জমে থাকা পানি বের করার নালা তৈরি করুন",
-              detailEn:
-                "Open 15cm drainage outlets at the lowest plot corner so rainwater exits within 3 hours instead of submerging cut sheaves.",
-              detailBn:
-                "জমির নিচু কোণায় নালা কেটে দিন যাতে বৃষ্টির পানি ৩ ঘণ্টার মধ্যে নেমে যায় এবং কাটা ধান ভিজে না যায়।",
-              urgency: "Immediate",
-            },
-            {
-              id: "step-rice-3",
-              titleEn: "Move Threshed Paddy Under Tarpaulin & Confirm Buyer Pickup",
-              titleBn: "মাড়াইকৃত ধান ত্রিপলের নিচে রাখুন ও ক্রেতার ডেলিভারি নিশ্চিত করুন",
-              detailEn:
-                "Stack bagged paddy on wooden pallets off damp floors and schedule immediate buyer dispatch on Daichi Marketplace.",
-              detailBn:
-                "স্যাঁতসেঁতে মেঝে থেকে উঁচুতে কাঠের পাটাতনে বস্তা রাখুন এবং মার্কেটপ্লেসে দ্রুত ডেলিভারি নিশ্চিত করুন।",
-              urgency: "Within 24h",
-              linkedRoute: { label: "Schedule Buyer Dispatch", href: "/marketplace" },
-            },
-          ]
-        : [
-            {
-              id: "step-pot-1",
-              titleEn: "Deepen Furrow Trenches Between Potato Ridges",
-              titleBn: "আলুর সারির মাঝের নালাগুলো আরও গভীর করে দিন",
-              detailEn: `Soil saturation is projected at ${scenario.soilSaturationPct}%. Clearing furrow exits prevents waterlogging and bacterial soft rot in Granola tubers.`,
-              detailBn: `মাটির আর্দ্রতা ${scenario.soilSaturationPct}% পর্যন্ত পৌঁছাতে পারে। নালা পরিষ্কার রাখলে জলাবদ্ধতা ও আলু পচা রোগ রোধ হবে।`,
-              urgency: "Immediate",
-              linkedRoute: { label: "Record Field Prep Cost", href: "/ledger" },
-            },
-            {
-              id: "step-pot-2",
-              titleEn: "Apply Preventive Copper Fungicide Before Rain Onset",
-              titleBn: "বৃষ্টি শুরুর আগেই প্রতিরোধক ছত্রাকনাশক স্প্রে করুন",
-              detailEn:
-                "High humidity (88%+) triggers Late/Early Blight spores immediately after rainfall. Apply protective spray while foliage is still dry.",
-              detailBn:
-                "অতিরিক্ত আর্দ্রতায় (৮৮%+) বৃষ্টির পরপরই মড়ক রোগ ছড়ায়। পাতা শুকনো থাকা অবস্থায় প্রতিরোধক স্প্রে করুন।",
-              urgency: "Within 24h",
-              linkedRoute: { label: "Check Dosage in Scanner", href: "/scanner" },
-            },
-            {
-              id: "step-pot-3",
-              titleEn: "Pre-Book Early Harvest Lot to Lock Cashflow",
-              titleBn: "আগাম ফসল বিক্রির অর্ডার নিশ্চিত করে নগদ অর্থ সুরক্ষিত করুন",
-              detailEn:
-                "Confirm buyer pickup terms so harvested tubers move directly to ventilated storage without field delay.",
-              detailBn:
-                "ক্রেতার সাথে দ্রুত পরিবহন নিশ্চিত করুন যাতে তোলা আলু মাঠে পড়ে না থেকে সরাসরি সংরক্ষণাগারে যায়।",
-              urgency: "Within 24h",
-              linkedRoute: { label: "View Buyer Offers", href: "/marketplace" },
-            },
-          ];
-
-    return {
-      score: clampedScore,
-      level,
-      triggers,
-      lotKg,
-      totalCropValue,
-      estimatedLossAtRisk,
-      steps,
-    };
-  }, [selectedHarvestId, scenario, linkedListing]);
-
-  const handleRegenerateAdvice = () => {
-    setIsRefreshingAdvice(true);
-    setTimeout(() => setIsRefreshingAdvice(false), 650);
   };
 
-  const toggleStep = (id: string) => {
-    setCompletedSteps((prev) => ({ ...prev, [id]: !prev[id] }));
+  const handleListingSelect = (val: string) => {
+    if (val === "custom") {
+      setSelectedListingId("custom");
+      return;
+    }
+    const idNum = Number(val);
+    setSelectedListingId(idNum);
+    const match = data?.active_listings.find((l) => l.id === idNum);
+    if (match) {
+      setCustomCrop(match.crop_name);
+      setCustomRegion(match.region);
+      setCustomQtyKg(String(match.quantity_kg));
+      setCustomPriceKg(String(match.asking_price_per_kg));
+      setCustomHarvestDate(match.harvest_date);
+    }
+    runEvaluation(weatherMode, idNum);
   };
 
-  const isHighRisk = riskAssessment.level === "HIGH RISK";
-  const isModerate = riskAssessment.level === "MODERATE RISK";
+  const handleModeSwitch = (mode: WeatherMode) => {
+    setWeatherMode(mode);
+    runEvaluation(mode, selectedListingId);
+  };
+
+  const handleLogExpense = async (idx: number, item: ActionChecklistItem) => {
+    if (!data || !item.suggested_expense_bdt) return;
+    const token = localStorage.getItem("daichi_token");
+    if (!token) return;
+
+    setLoggingTaskIdx(idx);
+    setBannerMessage(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/risk-alerts/log-mitigation-expense`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          crop_name: data.crop_name,
+          action_title: item.title_en,
+          amount_bdt: item.suggested_expense_bdt,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.detail || "Could not log expense to ledger.");
+      }
+      setCompletedTasks((prev) => ({ ...prev, [idx]: true }));
+      setBannerMessage(json.message);
+    } catch (err: unknown) {
+      setBannerMessage(
+        err instanceof Error ? err.message : "Failed to sync expense."
+      );
+    } finally {
+      setLoggingTaskIdx(null);
+    }
+  };
+
+  const riskBadgeStyle = (level: string) => {
+    switch (level) {
+      case "CRITICAL":
+        return "bg-red-700 text-white";
+      case "HIGH":
+        return "bg-daichi-clay text-white";
+      case "MODERATE":
+        return "bg-amber-500 text-amber-950";
+      default:
+        return "bg-daichi-forest text-white";
+    }
+  };
+
+  const riskBorderAccent = (level: string) => {
+    switch (level) {
+      case "CRITICAL":
+        return "border-l-red-700";
+      case "HIGH":
+        return "border-l-daichi-clay";
+      case "MODERATE":
+        return "border-l-amber-500";
+      default:
+        return "border-l-daichi-forest";
+    }
+  };
+
+  if (isLoading && !data) {
+    return (
+      <div className="glass-panel rounded-warm-lg p-12 border border-white/80 text-center text-xs text-daichi-muted">
+        Fetching live 72-hour meteorological feed &amp; PostgreSQL crop lots...
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Header & Controls */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-600/20 text-daichi-forest text-[11px] font-semibold mb-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Rule-Based Weather Scorer + LLM Action Synthesis</span>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-daichi-forest/10 border border-daichi-forest/20 text-daichi-forest text-[11px] font-semibold mb-2">
+            <CloudRain className="w-3.5 h-3.5" />
+            <span>Deterministic Agro-Met Engine + Grounded Gemini AI</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-daichi-charcoal tracking-tight">
             AI Harvest Risk Alerts{" "}
-            <span className="text-base font-medium text-daichi-muted">/ আবহাওয়া ঝুঁকি সতর্কতা</span>
+            <span className="text-base font-medium text-daichi-muted">
+              / ফসল ও আবহাওয়া ঝুঁকি পূর্বাভাস
+            </span>
           </h1>
-          <p className="text-xs text-daichi-muted mt-1 flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-daichi-sage" />
-            <span>{scenario.region} • Synchronized with your active harvest calendar</span>
+          <p className="text-xs text-daichi-muted mt-1">
+            Evaluates 72-hour rainfall, wind lodging, and canopy humidity against your active harvest lots before generating bilingual mitigation steps.
           </p>
         </div>
 
-        {/* Weather Scenario Simulator Switcher (For Live Demo) */}
-        <div className="flex flex-wrap items-center gap-1.5 glass-panel p-1.5 rounded-warm-lg border border-white/80">
-          <span className="px-2 text-[10px] font-bold uppercase tracking-wider text-daichi-muted flex items-center gap-1">
-            <SlidersHorizontal className="w-3 h-3" /> Weather Feed:
-          </span>
-          {(Object.values(WEATHER_SCENARIOS) as WeatherScenario[]).map((sc) => {
-            const active = sc.id === scenarioId;
-            return (
+        {/* Language & Weather Simulation Mode Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-white/75 p-1 rounded-warm border border-daichi-charcoal/10 flex items-center gap-1">
+            {(
+              [
+                { id: "live", label: "Live 72h Forecast" },
+                { id: "cyclone", label: "Simulate Squall" },
+                { id: "dry_window", label: "Dry Window" },
+              ] as const
+            ).map((m) => (
               <button
-                key={sc.id}
-                onClick={() => {
-                  setScenarioId(sc.id);
-                  handleRegenerateAdvice();
-                }}
-                className={`relative px-3 py-1.5 rounded-warm text-xs font-semibold transition-colors cursor-pointer ${
-                  active ? "text-white" : "text-daichi-charcoal hover:text-daichi-forest"
+                key={m.id}
+                onClick={() => handleModeSwitch(m.id)}
+                disabled={isEvaluating}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  weatherMode === m.id
+                    ? "bg-daichi-forest text-white shadow-xs"
+                    : "text-daichi-muted hover:text-daichi-charcoal"
                 }`}
               >
-                {active && (
-                  <motion.div
-                    layoutId="weatherScenarioPill"
-                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                    className="absolute inset-0 bg-daichi-forest rounded-warm shadow-xs"
-                  />
-                )}
-                <span className="relative z-10">{sc.label}</span>
+                {m.label}
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Harvest Selector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 glass-panel p-2 rounded-warm-lg border border-white/80">
-        <div className="flex items-center gap-1.5">
-          {harvests.map((h) => {
-            const active = h.id === selectedHarvestId;
-            return (
-              <button
-                key={h.id}
-                onClick={() => setSelectedHarvestId(h.id)}
-                className={`relative px-4 py-2 rounded-warm text-xs font-semibold transition-colors cursor-pointer ${
-                  active ? "text-white" : "text-daichi-charcoal hover:text-daichi-forest"
-                }`}
-              >
-                {active && (
-                  <motion.div
-                    layoutId="riskHarvestTab"
-                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                    className="absolute inset-0 bg-daichi-forest rounded-warm shadow-xs"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2">
-                  <span>{h.name}</span>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full ${
-                      active
-                        ? "bg-white/15 text-emerald-200"
-                        : "bg-daichi-sand/60 text-daichi-muted"
-                    }`}
-                  >
-                    {h.nameBn}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="px-3 text-xs text-daichi-muted flex items-center gap-2">
-          <CalendarClock className="w-3.5 h-3.5 text-daichi-sage" />
-          <span>
-            Target Harvest:{" "}
-            <strong className="text-daichi-charcoal">
-              {linkedListing?.harvestDate || "Nov 15, 2026"}
-            </strong>{" "}
-            ({riskAssessment.lotKg.toLocaleString()} kg)
-          </span>
-        </div>
-      </div>
-
-      {/* Top Grid: Deterministic Risk Gauge (5 Cols) + 72h Weather Telemetry Strip (7 Cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Deterministic Risk Score & Financial Exposure */}
-        <motion.div
-          layout
-          className={`lg:col-span-5 glass-panel rounded-warm-lg p-6 border-l-4 shadow-glass flex flex-col justify-between space-y-5 ${
-            isHighRisk
-              ? "border-l-daichi-clay"
-              : isModerate
-              ? "border-l-amber-500"
-              : "border-l-daichi-forest"
-          }`}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-daichi-muted">
-                Deterministic Loss Risk Index
-              </p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span
-                  className={`text-4xl font-extrabold tracking-tight ${
-                    isHighRisk
-                      ? "text-daichi-clay"
-                      : isModerate
-                      ? "text-amber-700"
-                      : "text-daichi-forest"
-                  }`}
-                >
-                  <AnimatedRiskScore value={riskAssessment.score} />
-                </span>
-                <span className="text-sm font-bold text-daichi-muted">/ 100</span>
-              </div>
-            </div>
-
-            <span
-              className={`px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide ${
-                isHighRisk
-                  ? "bg-daichi-clay text-white"
-                  : isModerate
-                  ? "bg-amber-500 text-white"
-                  : "bg-daichi-forest text-white"
-              }`}
-            >
-              {riskAssessment.level}
-            </span>
-          </div>
-
-          {/* Animated Risk Bar */}
-          <div className="space-y-1.5">
-            <div className="h-2.5 w-full bg-daichi-sand/70 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${riskAssessment.score}%` }}
-                transition={{ duration: 0.65, ease: "easeOut" }}
-                className={`h-full rounded-full ${
-                  isHighRisk
-                    ? "bg-daichi-clay"
-                    : isModerate
-                    ? "bg-amber-500"
-                    : "bg-daichi-forest"
-                }`}
-              />
-            </div>
-            <div className="flex justify-between text-[10px] text-daichi-muted">
-              <span>0 Safe</span>
-              <span>35 Moderate</span>
-              <span>65+ High Alert</span>
-            </div>
-          </div>
-
-          {/* Financial Value at Risk linked to Marketplace/Ledger */}
-          <div className="p-4 rounded-warm bg-white/60 border border-white space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="text-daichi-muted">Active Harvest Lot Value</span>
-              <strong className="text-daichi-charcoal tabular-nums">
-                ৳{riskAssessment.totalCropValue.toLocaleString()}
-              </strong>
-            </div>
-            <div className="flex justify-between items-center text-xs border-t border-daichi-charcoal/10 pt-2">
-              <span className="text-daichi-muted">Unmitigated Weather Exposure</span>
-              <strong
-                className={`tabular-nums ${
-                  isHighRisk ? "text-daichi-clay" : "text-daichi-forest"
-                }`}
-              >
-                {riskAssessment.level === "LOW RISK"
-                  ? "Minimal (< ৳1,500)"
-                  : `~৳${riskAssessment.estimatedLossAtRisk.toLocaleString()} at risk`}
-              </strong>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right: 72-Hour Micro-Climate Telemetry */}
-        <div className="lg:col-span-7 glass-panel rounded-warm-lg p-6 border border-white/80 shadow-glass flex flex-col justify-between space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-daichi-charcoal">
-                72-Hour Field Weather Window
-              </h2>
-              <p className="text-xs text-daichi-muted mt-0.5">{scenario.summary}</p>
-            </div>
-          </div>
-
-          {/* 4 Key Telemetry Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-warm bg-white/65 border border-white">
-              <div className="flex items-center gap-1.5 text-[11px] text-daichi-muted mb-1">
-                <CloudRain className="w-3.5 h-3.5 text-daichi-forest" />
-                <span>72h Rainfall</span>
-              </div>
-              <p className="text-lg font-extrabold text-daichi-charcoal tabular-nums">
-                {scenario.totalRainfall72h} mm
-              </p>
-            </div>
-
-            <div className="p-3 rounded-warm bg-white/65 border border-white">
-              <div className="flex items-center gap-1.5 text-[11px] text-daichi-muted mb-1">
-                <Wind className="w-3.5 h-3.5 text-daichi-sage" />
-                <span>Peak Gusts</span>
-              </div>
-              <p className="text-lg font-extrabold text-daichi-charcoal tabular-nums">
-                {scenario.peakWindKmh} km/h
-              </p>
-            </div>
-
-            <div className="p-3 rounded-warm bg-white/65 border border-white">
-              <div className="flex items-center gap-1.5 text-[11px] text-daichi-muted mb-1">
-                <Droplets className="w-3.5 h-3.5 text-teal-700" />
-                <span>Avg Humidity</span>
-              </div>
-              <p className="text-lg font-extrabold text-daichi-charcoal tabular-nums">
-                {scenario.avgHumidityPct}%
-              </p>
-            </div>
-
-            <div className="p-3 rounded-warm bg-white/65 border border-white">
-              <div className="flex items-center gap-1.5 text-[11px] text-daichi-muted mb-1">
-                <Layers className="w-3.5 h-3.5 text-daichi-clay" />
-                <span>Soil Moisture</span>
-              </div>
-              <p className="text-lg font-extrabold text-daichi-charcoal tabular-nums">
-                {scenario.soilSaturationPct}%
-              </p>
-            </div>
-          </div>
-
-          {/* 3-Day Breakdown Strip */}
-          <div className="grid grid-cols-3 gap-3">
-            {scenario.daily.map((d, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-warm bg-daichi-bg/75 border border-daichi-charcoal/5 space-y-1.5"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-daichi-charcoal">{d.day}</span>
-                  <span className="text-[10px] text-daichi-muted">{d.date}</span>
-                </div>
-                <p className="text-[11px] font-medium text-daichi-forest">{d.condition}</p>
-                <div className="pt-1 flex items-center justify-between text-[11px] text-daichi-muted tabular-nums">
-                  <span>{d.rainfallMm}mm rain</span>
-                  <span>{d.windKmh}km/h</span>
-                </div>
-              </div>
             ))}
           </div>
+
+          <button
+            onClick={() => setLang((prev) => (prev === "en" ? "bn" : "en"))}
+            className="px-3.5 py-2 rounded-warm bg-white/85 hover:bg-white border border-daichi-charcoal/15 text-xs font-bold text-daichi-forest shadow-xs transition cursor-pointer"
+          >
+            {lang === "en" ? "বাংলায় দেখুন" : "Switch to English"}
+          </button>
         </div>
       </div>
 
-      {/* Bottom Grid: Deterministic Rule Audit (5 Cols) + LLM Action Plan Checklist (7 Cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Transparent Rule-Based Threshold Audit */}
-        <div className="lg:col-span-5 glass-panel rounded-warm-lg p-6 border border-white/80 shadow-glass space-y-4">
-          <div className="flex items-center justify-between border-b border-daichi-charcoal/10 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-daichi-charcoal">
-                Rule Engine Audit Log
-              </h3>
-              <p className="text-[11px] text-daichi-muted">
-                Exact agronomic thresholds triggered before LLM synthesis
-              </p>
-            </div>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-daichi-sand/70 text-daichi-charcoal">
-              Deterministic
-            </span>
+      {/* Crop Lot / Custom Scenario Selector Bar */}
+      <div className="glass-panel rounded-warm-lg p-4 border border-white/80 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-daichi-charcoal">
+            <SlidersHorizontal className="w-4 h-4 text-daichi-forest" />
+            <span>Target Harvest Lot &amp; Region Parameters</span>
           </div>
-
-          {riskAssessment.triggers.length === 0 ? (
-            <div className="p-5 rounded-warm bg-emerald-500/10 border border-emerald-600/20 text-xs text-daichi-forest space-y-1">
-              <p className="font-bold">Zero Hazard Thresholds Exceeded</p>
-              <p className="text-daichi-muted leading-relaxed">
-                Rainfall, wind gusts, and relative humidity remain safely within dry harvest
-                tolerances for {activeHarvest.name}.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {riskAssessment.triggers.map((rule) => (
-                <div
-                  key={rule.ruleCode}
-                  className="p-3.5 rounded-warm bg-white/65 border border-white space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] font-bold text-daichi-clay">
-                      {rule.ruleCode}
-                    </span>
-                    <span className="text-[11px] font-extrabold text-daichi-charcoal bg-daichi-sand/60 px-2 py-0.5 rounded-full tabular-nums">
-                      +{rule.weightAdded} risk pts
-                    </span>
-                  </div>
-                  <p className="text-xs font-medium text-daichi-charcoal leading-relaxed">
-                    {rule.description}
-                  </p>
-                  <div className="flex justify-between text-[11px] text-daichi-muted pt-1 border-t border-daichi-charcoal/5 tabular-nums">
-                    <span>
-                      Forecast: <strong className="text-daichi-charcoal">{rule.observedValue}</strong>
-                    </span>
-                    <span>Limit: {rule.threshold}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+          {data && (
+            <span className="text-[11px] text-daichi-muted flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-daichi-forest" />
+              <span>{data.telemetry.resolved_location}</span>
+            </span>
           )}
         </div>
 
-        {/* Right: Personalized LLM Action Advice & Farmer Checklist */}
-        <div className="lg:col-span-7 glass-panel rounded-warm-lg p-6 border border-white/80 shadow-glass space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-daichi-charcoal/10 pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-warm bg-daichi-forest text-white flex items-center justify-center shadow-xs">
-                <Sparkles className="w-4 h-4 text-emerald-300" />
-              </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div className="lg:col-span-2">
+            <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
+              PostgreSQL Produce Lot
+            </label>
+            <select
+              value={String(selectedListingId)}
+              onChange={(e) => handleListingSelect(e.target.value)}
+              className="w-full px-3 py-2 rounded-warm bg-white/90 border border-daichi-charcoal/15 text-xs font-semibold text-daichi-charcoal focus:outline-none focus:border-daichi-forest"
+            >
+              {data?.active_listings.map((lot) => (
+                <option key={lot.id} value={String(lot.id)}>
+                  {lot.crop_name} ({lot.quantity_kg} kg • {formatBDT(lot.total_value_bdt)}) [{lot.status}]
+                </option>
+              ))}
+              <option value="custom">Custom Crop / District Simulation</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
+              Crop Name
+            </label>
+            <input
+              type="text"
+              value={customCrop}
+              disabled={selectedListingId !== "custom"}
+              onChange={(e) => setCustomCrop(e.target.value)}
+              className="w-full px-3 py-2 rounded-warm bg-white/90 border border-daichi-charcoal/15 text-xs font-semibold text-daichi-charcoal disabled:opacity-65"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
+              District / Region
+            </label>
+            <input
+              type="text"
+              value={customRegion}
+              disabled={selectedListingId !== "custom"}
+              onChange={(e) => setCustomRegion(e.target.value)}
+              className="w-full px-3 py-2 rounded-warm bg-white/90 border border-daichi-charcoal/15 text-xs font-semibold text-daichi-charcoal disabled:opacity-65"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
+              Target Harvest Date
+            </label>
+            <input
+              type="date"
+              value={customHarvestDate}
+              disabled={selectedListingId !== "custom"}
+              onChange={(e) => setCustomHarvestDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-warm bg-white/90 border border-daichi-charcoal/15 text-xs font-semibold text-daichi-charcoal disabled:opacity-65"
+            />
+          </div>
+
+          <div>
+            <button
+              onClick={() => runEvaluation()}
+              disabled={isEvaluating}
+              className="w-full bg-daichi-forest hover:bg-daichi-forest/90 text-white px-4 py-2 rounded-warm text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isEvaluating ? "animate-spin" : ""}`} />
+              <span>{isEvaluating ? "Evaluating..." : "Run Risk Audit"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {bannerMessage && (
+        <div className="p-3.5 rounded-warm-lg bg-emerald-500/15 border border-emerald-600/30 text-daichi-forest text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{bannerMessage}</span>
+        </div>
+      )}
+
+      {data && (
+        <>
+          {/* 4-Card Meteorological & Financial Exposure Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-daichi-charcoal">
-                  AI Harvest Mitigation Plan
-                </h3>
-                <p className="text-[11px] text-daichi-muted">
-                  Tailored for {activeHarvest.name} ({activeHarvest.season})
+                <p className="text-[11px] font-semibold text-daichi-muted">
+                  {lang === "en" ? "72h Cumulative Rain" : "৭২ ঘণ্টার মোট বৃষ্টিপাত"}
                 </p>
+                <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
+                  {data.telemetry.rainfall_72h_mm.toFixed(1)} mm
+                </p>
+                <p className="text-[10px] text-daichi-muted mt-0.5">
+                  Peak Temp: {data.telemetry.max_temp_c.toFixed(1)}°C
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-warm bg-sky-500/15 text-sky-800 flex items-center justify-center">
+                <CloudRain className="w-5 h-5" />
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              {/* Bilingual Toggle (English / Bangla) */}
-              <div className="flex items-center bg-daichi-bg/90 p-0.5 rounded-warm border border-daichi-charcoal/10 text-[11px] font-bold">
-                <button
-                  onClick={() => setAdviceLang("en")}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    adviceLang === "en"
-                      ? "bg-daichi-forest text-white"
-                      : "text-daichi-muted hover:text-daichi-charcoal"
-                  }`}
-                >
-                  English
-                </button>
-                <button
-                  onClick={() => setAdviceLang("bn")}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    adviceLang === "bn"
-                      ? "bg-daichi-forest text-white"
-                      : "text-daichi-muted hover:text-daichi-charcoal"
-                  }`}
-                >
-                  বাংলা
-                </button>
+            <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold text-daichi-muted">
+                  {lang === "en" ? "Peak Wind Gusts" : "সর্বোচ্চ দমকা হাওয়া"}
+                </p>
+                <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
+                  {data.telemetry.max_wind_kmh.toFixed(1)} km/h
+                </p>
+                <p className="text-[10px] text-daichi-muted mt-0.5">
+                  {data.crop_category}
+                </p>
               </div>
+              <div className="w-10 h-10 rounded-warm bg-amber-500/15 text-amber-800 flex items-center justify-center">
+                <Wind className="w-5 h-5" />
+              </div>
+            </div>
 
-              <button
-                onClick={handleRegenerateAdvice}
-                title="Refresh AI Guidance"
-                className="p-2 rounded-warm bg-white/70 hover:bg-white border border-daichi-charcoal/10 text-daichi-forest transition cursor-pointer"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isRefreshingAdvice ? "animate-spin" : ""}`}
-                />
-              </button>
+            <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold text-daichi-muted">
+                  {lang === "en" ? "Mean Canopy Humidity" : "গড় আপেক্ষিক আর্দ্রতা"}
+                </p>
+                <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
+                  {data.telemetry.mean_humidity_pct.toFixed(1)}%
+                </p>
+                <p className="text-[10px] text-daichi-muted mt-0.5">
+                  Harvest in {data.days_to_harvest} days
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-warm bg-emerald-500/15 text-daichi-forest flex items-center justify-center">
+                <Droplets className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold text-daichi-muted">
+                  {lang === "en" ? "Lot Value Exposed" : "ঝুঁকিপূর্ণ ফসলের মূল্য"}
+                </p>
+                <p className="text-2xl font-extrabold text-daichi-clay mt-0.5 tabular-nums">
+                  {formatBDT(data.exposed_value_bdt)}
+                </p>
+                <p className="text-[10px] text-daichi-muted mt-0.5">
+                  Est. unmitigated loss: {formatBDT(data.at_risk_loss_bdt)}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-warm bg-daichi-clay/15 text-daichi-clay flex items-center justify-center">
+                <Coins className="w-5 h-5" />
+              </div>
             </div>
           </div>
 
-          {/* Actionable Checklist */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${selectedHarvestId}-${scenarioId}-${adviceLang}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: isRefreshingAdvice ? 0.45 : 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25 }}
-              className="space-y-3"
-            >
-              {riskAssessment.steps.map((step) => {
-                const isDone = !!completedSteps[step.id];
+          {/* Priority Alert & Gemini Action Plan Banner */}
+          <motion.div
+            key={`${data.crop_name}-${data.risk_score}-${data.telemetry.weather_mode}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`glass-panel rounded-warm-lg p-6 border border-white/80 border-l-4 ${riskBorderAccent(
+              data.risk_level
+            )} shadow-glass space-y-5`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="p-3 rounded-warm bg-daichi-clay/10 text-daichi-clay shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-extrabold tracking-wide ${riskBadgeStyle(
+                        data.risk_level
+                      )}`}
+                    >
+                      {data.risk_level} RISK • {data.risk_score}/100
+                    </span>
+                    <span className="text-[11px] text-daichi-muted font-medium">
+                      {data.telemetry.source_label}
+                    </span>
+                  </div>
+                  <h2 className="text-lg md:text-xl font-extrabold text-daichi-charcoal mt-1.5">
+                    {lang === "en" ? data.headline_en : data.headline_bn}
+                  </h2>
+                  <p className="text-xs text-daichi-muted mt-0.5">
+                    {data.crop_name} ({data.quantity_kg.toLocaleString()} kg @{" "}
+                    {formatBDT(data.asking_price_per_kg)}/kg) • Scheduled Harvest:{" "}
+                    {data.harvest_date}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/marketplace"
+                  className="px-3.5 py-2 rounded-warm bg-daichi-forest text-white text-xs font-bold flex items-center gap-1.5 hover:bg-daichi-forest/90 transition shadow-xs"
+                >
+                  <Store className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Dispatch Early on Marketplace</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Grounded Gemini LLM Action Advice */}
+            <div className="bg-white/65 p-4 rounded-warm border border-white space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-daichi-forest">
+                  <Sparkles className="w-4 h-4 text-daichi-clay" />
+                  <span>
+                    {lang === "en"
+                      ? "AI Agrometeorologist Action Plan"
+                      : "এআই কৃষি আবহাওয়া পরামর্শ"}
+                  </span>
+                </div>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-daichi-forest/10 text-daichi-forest">
+                  {data.llm_status === "gemini_live"
+                    ? "Live Gemini AI • Grounded on Rule Engine"
+                    : "Deterministic Rule Engine Mode"}
+                </span>
+              </div>
+              <p className="text-xs md:text-sm text-daichi-charcoal leading-relaxed">
+                {lang === "en" ? data.action_plan_en : data.action_plan_bn}
+              </p>
+            </div>
+
+            {/* 3-Step Prioritized Field Checklist */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {data.checklist.map((item, idx) => {
+                const isDone = !!completedTasks[idx];
                 return (
                   <div
-                    key={step.id}
-                    onClick={() => toggleStep(step.id)}
-                    className={`p-4 rounded-warm-lg border transition-all cursor-pointer ${
+                    key={idx}
+                    className={`p-4 rounded-warm border transition flex flex-col justify-between gap-3 ${
                       isDone
-                        ? "bg-emerald-500/10 border-emerald-600/25 opacity-80"
-                        : "bg-white/75 border-white hover:bg-white"
+                        ? "bg-emerald-500/10 border-emerald-600/30"
+                        : "bg-white/75 border-white"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        className="mt-0.5 text-daichi-forest shrink-0 cursor-pointer"
-                      >
-                        {isDone ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                        ) : (
-                          <Circle className="w-5 h-5 text-daichi-sage" />
-                        )}
-                      </button>
-
-                      <div className="flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h4
-                            className={`text-xs sm:text-sm font-bold ${
-                              isDone
-                                ? "line-through text-daichi-muted"
-                                : "text-daichi-charcoal"
-                            }`}
-                          >
-                            {adviceLang === "en" ? step.titleEn : step.titleBn}
-                          </h4>
-                          <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                              step.urgency === "Immediate"
-                                ? "bg-daichi-clay/15 text-daichi-clay"
-                                : "bg-daichi-sand/80 text-daichi-forest"
-                            }`}
-                          >
-                            {step.urgency}
-                          </span>
-                        </div>
-
-                        <p className="text-xs text-daichi-muted leading-relaxed">
-                          {adviceLang === "en" ? step.detailEn : step.detailBn}
-                        </p>
-
-                        {step.linkedRoute && (
-                          <div className="pt-1.5" onClick={(e) => e.stopPropagation()}>
-                            <Link
-                              href={step.linkedRoute.href}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-daichi-forest hover:underline"
-                            >
-                              <span>{step.linkedRoute.label}</span>
-                              <ArrowRight className="w-3 h-3" />
-                            </Link>
-                          </div>
-                        )}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                            item.priority === "URGENT"
+                              ? "bg-daichi-clay/15 text-daichi-clay"
+                              : "bg-daichi-forest/10 text-daichi-forest"
+                          }`}
+                        >
+                          {item.priority}
+                        </span>
+                        <button
+                          onClick={() =>
+                            setCompletedTasks((prev) => ({
+                              ...prev,
+                              [idx]: !prev[idx],
+                            }))
+                          }
+                          className="text-daichi-forest cursor-pointer"
+                          title="Toggle task complete"
+                        >
+                          {isDone ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-daichi-muted" />
+                          )}
+                        </button>
                       </div>
+                      <h3 className="text-xs font-bold text-daichi-charcoal">
+                        {lang === "en" ? item.title_en : item.title_bn}
+                      </h3>
+                      <p className="text-[11px] text-daichi-muted leading-relaxed">
+                        {lang === "en" ? item.detail_en : item.detail_bn}
+                      </p>
                     </div>
+
+                    {item.suggested_expense_bdt ? (
+                      <button
+                        onClick={() => handleLogExpense(idx, item)}
+                        disabled={loggingTaskIdx === idx || isDone}
+                        className="w-full py-1.5 px-3 rounded-lg bg-daichi-sand/60 hover:bg-daichi-sand text-daichi-charcoal text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-daichi-forest" />
+                        <span>
+                          {isDone
+                            ? "Synced to Finance Ledger"
+                            : loggingTaskIdx === idx
+                            ? "Syncing..."
+                            : `Log ${formatBDT(item.suggested_expense_bdt)} to Ledger`}
+                        </span>
+                      </button>
+                    ) : (
+                      <Link
+                        href="/ledger"
+                        className="w-full py-1.5 px-3 rounded-lg bg-white border border-daichi-charcoal/10 hover:bg-daichi-bg text-daichi-forest text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>Open Finance Ledger</span>
+                      </Link>
+                    )}
                   </div>
                 );
               })}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
+            </div>
+          </motion.div>
+
+          {/* Bottom Split: Deterministic Rule Audit Log + 3-Day Forecast & History */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* LEFT (7 Cols): Deterministic Meteorological Rule Audit */}
+            <div className="lg:col-span-7 glass-panel rounded-warm-lg p-5 border border-white/80 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-daichi-forest" />
+                  <h3 className="text-sm font-bold text-daichi-charcoal">
+                    Deterministic Rule Engine Audit Log
+                  </h3>
+                </div>
+                <span className="text-[11px] font-bold text-daichi-forest tabular-nums">
+                  Total Score: {data.risk_score} / 100
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {data.rule_audit.map((rule) => (
+                  <div
+                    key={rule.rule_id}
+                    className={`p-3.5 rounded-warm border ${
+                      rule.triggered
+                        ? "bg-amber-500/10 border-amber-500/30"
+                        : "bg-white/60 border-white"
+                    } space-y-1.5`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-daichi-charcoal text-white">
+                          {rule.rule_id}
+                        </span>
+                        <span className="text-xs font-bold text-daichi-charcoal">
+                          {lang === "en" ? rule.rule_name : rule.rule_name_bn}
+                        </span>
+                      </div>
+                      <span className="text-xs font-extrabold tabular-nums text-daichi-forest">
+                        +{rule.points_added} / {rule.max_points} pts
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 text-[11px] text-daichi-muted">
+                      <span>
+                        Measured: <strong className="text-daichi-charcoal">{rule.measured_value}</strong>
+                      </span>
+                      <span>Threshold: {rule.threshold_label}</span>
+                    </div>
+
+                    <p className="text-xs text-daichi-charcoal/90 leading-relaxed">
+                      {lang === "en" ? rule.impact_summary : rule.impact_summary_bn}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* RIGHT (5 Cols): 72h Daily Breakdown & PostgreSQL Audit Trail */}
+            <div className="lg:col-span-5 space-y-5">
+              <div className="glass-panel rounded-warm-lg p-5 border border-white/80 space-y-3">
+                <h3 className="text-sm font-bold text-daichi-charcoal">
+                  72-Hour Daily Weather Breakdown
+                </h3>
+                <div className="space-y-2">
+                  {data.telemetry.daily_breakdown.map((day, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-warm bg-white/70 border border-white flex items-center justify-between text-xs"
+                    >
+                      <span className="font-bold text-daichi-charcoal">{day.day}</span>
+                      <div className="flex items-center gap-3 text-[11px] tabular-nums text-daichi-muted">
+                        <span>Rain: <strong className="text-daichi-charcoal">{day.rain_mm}mm</strong></span>
+                        <span>Wind: <strong className="text-daichi-charcoal">{day.wind_kmh}km/h</strong></span>
+                        <span>RH: <strong className="text-daichi-charcoal">{day.humidity_pct}%</strong></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="glass-panel rounded-warm-lg p-5 border border-white/80 space-y-3">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-daichi-forest" />
+                  <h3 className="text-sm font-bold text-daichi-charcoal">
+                    PostgreSQL Risk Audit History
+                  </h3>
+                </div>
+
+                {data.recent_assessments.length === 0 ? (
+                  <p className="text-xs text-daichi-muted">
+                    Click &ldquo;Run Risk Audit&rdquo; above to save a timestamped snapshot to PostgreSQL.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {data.recent_assessments.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-warm bg-white/65 border border-white flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-daichi-charcoal truncate">
+                            {item.crop_name} • {item.region}
+                          </p>
+                          <p className="text-[10px] text-daichi-muted">
+                            Mode: {item.weather_mode} • Exposed: {formatBDT(item.exposed_value_bdt)}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${riskBadgeStyle(
+                            item.risk_level
+                          )}`}
+                        >
+                          {item.risk_level} ({item.risk_score})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

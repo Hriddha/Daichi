@@ -30,7 +30,11 @@ for _env_path in (BACKEND_ENV_PATH, ROOT_ENV_PATH):
 
 router = APIRouter(prefix="/api/risk-alerts", tags=["Harvest Weather Risk"])
 
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+]
 
 # Bangladesh regional coordinates for fast, reliable Open-Meteo lookups
 BD_REGION_COORDS: Dict[str, Tuple[float, float, str]] = {
@@ -549,31 +553,33 @@ def _generate_llm_harvest_plan(
             f"Rule Engine Audit Log:\n{triggered_rules_text}\n\n"
             "Generate the bilingual headline, executive action plan, and 3 prioritized checklist actions."
         )
-        try:
-            client = genai.Client(api_key=api_key)
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=LLMRiskPlan,
-                    temperature=0.2,
-                ),
-            )
-            if response.text:
-                parsed = LLMRiskPlan.model_validate_json(response.text)
-                return (
-                    parsed.headline_en,
-                    parsed.headline_bn,
-                    parsed.action_plan_en,
-                    parsed.action_plan_bn,
-                    parsed.checklist,
-                    "gemini_live",
-                )
-        except Exception as exc:
-            print(f"[Daichi Risk LLM Fallback] {exc}")
 
+        client = genai.Client(api_key=api_key)
+        for model_name in GEMINI_MODELS:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_schema=LLMRiskPlan,
+                        temperature=0.2,
+                    ),
+                )
+                if response.text:
+                    parsed = LLMRiskPlan.model_validate_json(response.text)
+                    return (
+                        parsed.headline_en,
+                        parsed.headline_bn,
+                        parsed.action_plan_en,
+                        parsed.action_plan_bn,
+                        parsed.checklist,
+                        "gemini_live",
+                    )
+            except Exception as exc:
+                print(f"[Daichi Risk LLM Fallback - {model_name}] {exc}")
+                continue
     # Deterministic fallback plan when offline or API key unset
     is_elevated = risk_level in ("HIGH", "CRITICAL")
     headline_en = (
