@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, MotionConfig, motion, type Variants } from "framer-motion";
 import GlassCard from "../../components/ui/GlassCard";
 import {
@@ -10,6 +10,7 @@ import {
   Check,
   ShieldCheck,
   TrendingUp,
+  TrendingDown,
   X,
   MapPin,
   Loader2,
@@ -17,6 +18,12 @@ import {
   CheckCircle2,
   Gavel,
   LocateFixed,
+  Store,
+  Globe,
+  RefreshCw,
+  Search,
+  Radio,
+  Sparkles,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -45,11 +52,27 @@ type Listing = {
   bids: Bid[];
 };
 
+type LivePriceItem = {
+  id: number;
+  commodity_name: string;
+  commodity_name_bn?: string | null;
+  category: string;
+  unit: string;
+  min_price_bdt: number;
+  max_price_bdt: number;
+  midpoint_bdt: number;
+  change_pct: number;
+  image_key: string;
+  source: string;
+  market_region: string;
+  updated_at: string;
+};
+
 type StoredUser = {
   id: number | string;
   full_name: string;
   email: string;
-  role: "farmer" | "bidder";
+  role: "farmer" | "bidder" | "agronomist";
   region_or_org?: string;
 };
 
@@ -57,6 +80,48 @@ const listingVariants: Variants = {
   hidden: { opacity: 0, y: 18 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } },
 };
+
+const CROP_VISUAL_META: Record<
+  string,
+  { bg: string; accent: string; label: string; emoji: string }
+> = {
+  rice: { bg: "from-amber-100 via-yellow-50 to-emerald-100", accent: "#92400e", label: "Paddy & Rice", emoji: "🌾" },
+  grain: { bg: "from-orange-100 via-amber-50 to-yellow-100", accent: "#9a3412", label: "Grains & Flour", emoji: "🫓" },
+  lentil: { bg: "from-yellow-100 via-amber-50 to-orange-100", accent: "#854d0e", label: "Pulses & Daal", emoji: "🫘" },
+  potato: { bg: "from-stone-200 via-amber-50 to-orange-100", accent: "#78350f", label: "Root Crops", emoji: "🥔" },
+  onion: { bg: "from-rose-100 via-pink-50 to-amber-50", accent: "#9f1239", label: "Bulb Spices", emoji: "🧅" },
+  garlic: { bg: "from-slate-100 via-stone-50 to-amber-50", accent: "#475569", label: "Garlic", emoji: "🧄" },
+  ginger: { bg: "from-amber-100 via-orange-50 to-stone-100", accent: "#92400e", label: "Ginger", emoji: "🫚" },
+  chili: { bg: "from-emerald-100 via-lime-50 to-rose-100", accent: "#166534", label: "Fresh Chili", emoji: "🌶️" },
+  vegetable: { bg: "from-emerald-100 via-green-50 to-teal-100", accent: "#065f46", label: "Vegetables", emoji: "🥬" },
+  oil: { bg: "from-yellow-100 via-amber-100 to-lime-50", accent: "#854d0e", label: "Edible Oil", emoji: "🫒" },
+  sugar: { bg: "from-sky-50 via-stone-50 to-amber-50", accent: "#0f766e", label: "Sugar & Gur", emoji: "🧂" },
+  salt: { bg: "from-cyan-50 via-slate-50 to-white", accent: "#0e7490", label: "Essentials", emoji: "🧂" },
+  poultry: { bg: "from-orange-100 via-amber-50 to-rose-50", accent: "#9a3412", label: "Poultry", emoji: "🍗" },
+  egg: { bg: "from-amber-100 via-orange-50 to-yellow-50", accent: "#92400e", label: "Farm Eggs", emoji: "🥚" },
+  meat: { bg: "from-rose-100 via-red-50 to-amber-50", accent: "#991b1b", label: "Livestock", emoji: "🥩" },
+  harvest: { bg: "from-emerald-100 via-teal-50 to-amber-50", accent: "#0f291e", label: "Fresh Harvest", emoji: "🌿" },
+};
+
+function inferCropKey(name: string): string {
+  const n = name.toLowerCase();
+  if (/(rice|aman|boro|dhan|paddy|miniket|chal)/.test(n)) return "rice";
+  if (/(ata|atta|flour|wheat|maize)/.test(n)) return "grain";
+  if (/(daal|dal|mung|masur|lentil|gram|chola|pulse)/.test(n)) return "lentil";
+  if (/(potato|alu)/.test(n)) return "potato";
+  if (/(onion|peyaj)/.test(n)) return "onion";
+  if (/(garlic|roshun)/.test(n)) return "garlic";
+  if (/(ginger|ada)/.test(n)) return "ginger";
+  if (/(chili|chilli|morich)/.test(n)) return "chili";
+  if (/(tomato|brinjal|begun|cabbage|veg)/.test(n)) return "vegetable";
+  if (/(oil|soybean|mustard)/.test(n)) return "oil";
+  if (n.includes("sugar")) return "sugar";
+  if (n.includes("salt")) return "salt";
+  if (/(hen|chicken|poultry)/.test(n)) return "poultry";
+  if (n.includes("egg")) return "egg";
+  if (/(beef|mutton|meat|fish)/.test(n)) return "meat";
+  return "harvest";
+}
 
 function formatHarvestDate(date: string) {
   return new Intl.DateTimeFormat("en-US", {
@@ -67,15 +132,111 @@ function formatHarvestDate(date: string) {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
+function formatSyncTime(iso: string) {
+  if (!iso) return "Just now";
+  try {
+    return new Intl.DateTimeFormat("en-BD", {
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return "Just now";
+  }
+}
+
+function getPriceSignal(price: number, benchmark: LivePriceItem | null): string | null {
+  if (!benchmark) return null;
+  if (price > benchmark.max_price_bdt) return "Above Market";
+  if (price < benchmark.min_price_bdt) return "Below Market";
+  return "Fair Market Rate";
+}
+
+function CropPhotoBanner({
+  imageKey,
+  title,
+  badgeText,
+}: {
+  imageKey: string;
+  title: string;
+  badgeText?: string;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const meta = CROP_VISUAL_META[imageKey] || CROP_VISUAL_META.harvest;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageKey]);
+
+  return (
+    <div
+      className={`relative h-36 overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-br ${meta.bg}`}
+    >
+      {!imgFailed ? (
+        <img
+          src={`/crops/${imageKey}.jpg`}
+          alt={title}
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <div className="relative flex h-full w-full flex-col items-center justify-center p-4 text-center">
+          <div className="absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/45 blur-xl" />
+          <div className="absolute -bottom-6 -left-6 h-20 w-20 rounded-full bg-white/45 blur-xl" />
+          <span className="text-4xl drop-shadow-sm" role="img" aria-label={title}>
+            {meta.emoji}
+          </span>
+          <span
+            className="mt-2 rounded-full bg-white/75 px-3 py-0.5 text-[11px] font-bold tracking-wide backdrop-blur-sm"
+            style={{ color: meta.accent }}
+          >
+            {meta.label}
+          </span>
+        </div>
+      )}
+
+      {badgeText && (
+        <span className="absolute left-3 top-3 rounded-full border border-white/80 bg-white/85 px-2.5 py-1 text-[11px] font-bold text-[#0f291e] shadow-sm backdrop-blur-md">
+          {badgeText}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function MarketplacePage() {
   const [user, setUser] = useState<StoredUser | null>(null);
+  const [activeTab, setActiveTab] = useState<"direct" | "live-market">("direct");
+
+  // Direct listings state
   const [listings, setListings] = useState<Listing[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadingListings, setLoadingListings] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  // Live BD Market state (REST + SSE)
+  const [marketPrices, setMarketPrices] = useState<LivePriceItem[]>([]);
+  const [loadingMarket, setLoadingMarket] = useState(true);
+  const [syncingMarket, setSyncingMarket] = useState(false);
+  const [marketSource, setMarketSource] = useState("Connecting...");
+  const [marketSyncedAt, setMarketSyncedAt] = useState("");
+  const [isMarketLive, setIsMarketLive] = useState(false);
+  const [marketSearch, setMarketSearch] = useState("");
+  const [marketCategory, setMarketCategory] = useState("All");
+
+  // Drawers & UI state
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
   const [language, setLanguage] = useState<"en" | "bn">("en");
+
+  // Create Listing form fields (controlled so Live Market tab can pre-fill them)
+  const [draftCrop, setDraftCrop] = useState("");
+  const [draftQuantity, setDraftQuantity] = useState("");
+  const [draftAskingPrice, setDraftAskingPrice] = useState("");
+  const [draftHarvestDate, setDraftHarvestDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [draftGrade, setDraftGrade] = useState("Grade A");
 
   const [currentLocation, setCurrentLocation] = useState("Dhaka, Bangladesh");
   const [detectingLocation, setDetectingLocation] = useState(false);
@@ -92,9 +253,13 @@ export default function MarketplacePage() {
       ? {
           title: "Produce Marketplace",
           subtitle: isBidder
-            ? "Source verified harvests directly from farm gates."
-            : "Your harvest, offered directly to buyers.",
+            ? "Source verified harvests directly from farm gates with live Bangladesh market benchmarks."
+            : "Your harvest, offered directly to buyers—backed by live Bangladesh market rates.",
+          tabDirect: "Direct Listings & Bids",
+          tabLive: "Live BD Market",
           create: "Create New Listing",
+          syncPrices: "Sync Live Prices",
+          syncingPrices: "Syncing...",
           currentBid: "Current High Bid",
           offers: isBidder ? "Place Bid / Offers" : "Review Offers",
           noBids: "No offers yet",
@@ -124,13 +289,20 @@ export default function MarketplacePage() {
           soldBadge: "Deal Closed",
           yourListing: "Your Listing",
           emptyMarket: "No produce listings yet. Farmers can publish the first harvest above.",
+          searchLive: "Search rice, onion, daal, chili...",
+          listThisCrop: "List This Crop",
+          viewLiveTab: "View Live Tab",
         }
       : {
           title: "কৃষিপণ্য বাজার",
           subtitle: isBidder
-            ? "সরাসরি কৃষকের ক্ষেত থেকে মানসম্মত ফসল কিনুন।"
-            : "আপনার ফসল, সরাসরি ক্রেতার কাছে।",
+            ? "সরাসরি কৃষকের ক্ষেত থেকে মানসম্মত ফসল কিনুন — লাইভ বাজারদরের সাথে।"
+            : "আপনার ফসল, সরাসরি ক্রেতার কাছে — সরকারি বাজারদর যাচাই করে।",
+          tabDirect: "সরাসরি বাজার ও দরদাম",
+          tabLive: "লাইভ বাংলাদেশ বাজার",
           create: "নতুন পণ্য যোগ করুন",
+          syncPrices: "লাইভ দর আপডেট",
+          syncingPrices: "আপডেট হচ্ছে...",
           currentBid: "সর্বোচ্চ দর",
           offers: isBidder ? "দর দিন / দেখুন" : "দর দেখুন",
           noBids: "এখনও কোনো দর নেই",
@@ -159,6 +331,9 @@ export default function MarketplacePage() {
           soldBadge: "বিক্রিত",
           yourListing: "আপনার পণ্য",
           emptyMarket: "এখনও কোনো পণ্য নেই। কৃষকরা উপরে নতুন পণ্য যোগ করতে পারবেন।",
+          searchLive: "চাল, পেঁয়াজ, ডাল, মরিচ খুঁজুন...",
+          listThisCrop: "এই ফসল বিক্রি করুন",
+          viewLiveTab: "লাইভ বাজার দেখুন",
         };
 
   const detectCurrentLocation = useCallback(() => {
@@ -208,7 +383,24 @@ export default function MarketplacePage() {
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      setLoadingListings(false);
+    }
+  }, []);
+
+  const fetchLiveMarket = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/live-market/prices`);
+      if (!res.ok) throw new Error("Live market endpoint unavailable");
+      const data = await res.json();
+      setMarketPrices(data.items || []);
+      setMarketSource(data.source_used || "PostgreSQL Cache");
+      setMarketSyncedAt(data.synced_at || "");
+      setIsMarketLive(Boolean(data.live));
+    } catch (err) {
+      console.error(err);
+      setMarketSource("Offline — start backend live_market router");
+    } finally {
+      setLoadingMarket(false);
     }
   }, []);
 
@@ -223,7 +415,104 @@ export default function MarketplacePage() {
     }
     detectCurrentLocation();
     fetchListings();
-  }, [detectCurrentLocation, fetchListings]);
+    fetchLiveMarket();
+
+    // Real-time Server-Sent Events subscription for Live BD Market
+    const eventSource = new EventSource(`${API_BASE}/api/live-market/stream`);
+    eventSource.addEventListener("prices", (event) => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent).data);
+        if (Array.isArray(parsed.items)) {
+          setMarketPrices(parsed.items);
+          setMarketSource(parsed.source_used || "Live Stream");
+          setMarketSyncedAt(parsed.synced_at || "");
+          setIsMarketLive(Boolean(parsed.live));
+          setLoadingMarket(false);
+        }
+      } catch {
+        // Ignore malformed heartbeat frames
+      }
+    });
+
+    return () => eventSource.close();
+  }, [detectCurrentLocation, fetchListings, fetchLiveMarket]);
+
+  const findBenchmark = useCallback(
+    (cropName: string): LivePriceItem | null => {
+      const q = cropName.trim().toLowerCase();
+      if (q.length < 2 || marketPrices.length === 0) return null;
+
+      const directMatch = marketPrices.find(
+        (m) =>
+          m.commodity_name.toLowerCase().includes(q) ||
+          q.includes(m.commodity_name.toLowerCase()) ||
+          (m.commodity_name_bn && m.commodity_name_bn.includes(cropName.trim()))
+      );
+      if (directMatch) return directMatch;
+
+      const key = inferCropKey(q);
+      if (key !== "harvest") {
+        return marketPrices.find((m) => m.image_key === key) || null;
+      }
+      return null;
+    },
+    [marketPrices]
+  );
+
+  const draftBenchmark = useMemo(
+    () => findBenchmark(draftCrop),
+    [draftCrop, findBenchmark]
+  );
+
+  const marketCategories = useMemo(() => {
+    const unique = Array.from(new Set(marketPrices.map((item) => item.category)));
+    return ["All", ...unique];
+  }, [marketPrices]);
+
+  const filteredMarketPrices = useMemo(() => {
+    const q = marketSearch.trim().toLowerCase();
+    return marketPrices.filter((item) => {
+      const matchCat = marketCategory === "All" || item.category === marketCategory;
+      const matchQuery =
+        !q ||
+        item.commodity_name.toLowerCase().includes(q) ||
+        (item.commodity_name_bn || "").toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchCat && matchQuery;
+    });
+  }, [marketPrices, marketCategory, marketSearch]);
+
+  async function handleSyncLiveMarket() {
+    setBannerError(null);
+    setBannerSuccess(null);
+    setSyncingMarket(true);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/live-market/sync`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not sync live market prices.");
+
+      setMarketPrices(data.items || []);
+      setMarketSource(data.source_used || "DAM Live");
+      setMarketSyncedAt(data.synced_at || "");
+      setIsMarketLive(Boolean(data.live));
+      setBannerSuccess(`Synced ${data.total} commodities via ${data.source_used}.`);
+    } catch (err: unknown) {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to sync live market prices."
+      );
+    } finally {
+      setSyncingMarket(false);
+    }
+  }
+
+  function openCreateFromLiveItem(item: LivePriceItem) {
+    setSelectedListing(null);
+    setBannerError(null);
+    setDraftCrop(item.commodity_name);
+    setDraftAskingPrice(String(item.midpoint_bdt));
+    setIsCreateListingOpen(true);
+  }
 
   async function handleCreateListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -231,7 +520,6 @@ export default function MarketplacePage() {
     setBannerSuccess(null);
     setSubmitting(true);
 
-    const formData = new FormData(event.currentTarget);
     const token = localStorage.getItem("daichi_token");
 
     try {
@@ -242,11 +530,11 @@ export default function MarketplacePage() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          crop_name: String(formData.get("crop")).trim(),
-          quantity_kg: Number(formData.get("quantity")),
-          asking_price_per_kg: Number(formData.get("askingPrice")),
-          harvest_date: String(formData.get("harvestDate")),
-          grade: String(formData.get("grade")),
+          crop_name: draftCrop.trim(),
+          quantity_kg: Number(draftQuantity),
+          asking_price_per_kg: Number(draftAskingPrice),
+          harvest_date: draftHarvestDate,
+          grade: draftGrade,
           location: currentLocation.trim() || "Dhaka, Bangladesh",
         }),
       });
@@ -256,7 +544,13 @@ export default function MarketplacePage() {
 
       setListings((prev) => [data, ...prev]);
       setIsCreateListingOpen(false);
-      setBannerSuccess(`Published "${data.crop_name}" (${data.region}) to PostgreSQL marketplace.`);
+      setActiveTab("direct");
+      setDraftCrop("");
+      setDraftQuantity("");
+      setDraftAskingPrice("");
+      setBannerSuccess(
+        `Published "${data.crop_name}" (${data.region}) to PostgreSQL marketplace.`
+      );
     } catch (err: unknown) {
       setBannerError(err instanceof Error ? err.message : "Failed to publish listing.");
     } finally {
@@ -333,6 +627,10 @@ export default function MarketplacePage() {
     }
   }
 
+  const selectedBenchmark = selectedListing
+    ? findBenchmark(selectedListing.crop_name)
+    : null;
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="space-y-7 text-[#0f291e]">
@@ -350,7 +648,7 @@ export default function MarketplacePage() {
                     key={option}
                     onClick={() => setLanguage(option)}
                     aria-pressed={language === option}
-                    className="relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0f291e]"
+                    className="relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0f291e] cursor-pointer"
                   >
                     {language === option && (
                       <motion.span
@@ -367,8 +665,23 @@ export default function MarketplacePage() {
             <p className="text-sm text-[#40564a] md:text-base">{copy.subtitle}</p>
           </div>
 
-          {isFarmer && (
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            {activeTab === "live-market" && (
+              <motion.button
+                type="button"
+                onClick={handleSyncLiveMarket}
+                disabled={syncingMarket}
+                whileTap={{ scale: 0.97 }}
+                className="inline-flex items-center justify-center gap-2 rounded-[1.15rem] border border-[#cbded0] bg-white/85 px-4 py-3 text-sm font-semibold text-[#0f4935] shadow-sm transition hover:bg-white disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${syncingMarket ? "animate-spin" : ""}`}
+                />
+                {syncingMarket ? copy.syncingPrices : copy.syncPrices}
+              </motion.button>
+            )}
+
+            {isFarmer && (
               <motion.button
                 type="button"
                 onClick={() => {
@@ -381,8 +694,89 @@ export default function MarketplacePage() {
               >
                 + {copy.create}
               </motion.button>
-            </div>
-          )}
+            )}
+          </div>
+        </div>
+
+        {/* Marketplace Internal Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div
+            role="tablist"
+            aria-label="Marketplace sections"
+            className="relative inline-flex rounded-[1.25rem] border border-white/90 bg-white/60 p-1.5 shadow-sm backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "direct"}
+              onClick={() => setActiveTab("direct")}
+              className={`relative z-10 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
+                activeTab === "direct"
+                  ? "text-white"
+                  : "text-[#40564a] hover:text-[#0f291e]"
+              }`}
+            >
+              {activeTab === "direct" && (
+                <motion.span
+                  layoutId="marketplace-tab-pill"
+                  className="absolute inset-0 -z-10 rounded-xl bg-[#0f4935] shadow-sm"
+                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                />
+              )}
+              <Store className="h-4 w-4" />
+              {copy.tabDirect}
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  activeTab === "direct"
+                    ? "bg-white/20 text-white"
+                    : "bg-[#0f4935]/10 text-[#0f4935]"
+                }`}
+              >
+                {listings.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "live-market"}
+              onClick={() => setActiveTab("live-market")}
+              className={`relative z-10 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
+                activeTab === "live-market"
+                  ? "text-white"
+                  : "text-[#40564a] hover:text-[#0f291e]"
+              }`}
+            >
+              {activeTab === "live-market" && (
+                <motion.span
+                  layoutId="marketplace-tab-pill"
+                  className="absolute inset-0 -z-10 rounded-xl bg-[#0f4935] shadow-sm"
+                  transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                />
+              )}
+              <Globe className="h-4 w-4" />
+              {copy.tabLive}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
+                  activeTab === "live-market"
+                    ? "bg-emerald-300/25 text-emerald-100"
+                    : "bg-emerald-600/15 text-[#0f4935]"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isMarketLive ? "animate-pulse bg-emerald-400" : "bg-amber-400"
+                  }`}
+                />
+                {marketPrices.length}
+              </span>
+            </button>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c6e4d1] bg-[#e5f5e9]/85 px-3.5 py-1.5 text-xs font-semibold text-[#17452e]">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {copy.noFee}
+          </span>
         </div>
 
         {/* Status Feedback Banners */}
@@ -410,159 +804,356 @@ export default function MarketplacePage() {
           </div>
         )}
 
-        {/* Listings Grid */}
-        {loading ? (
-          <div className="flex items-center justify-center py-16 text-sm font-medium text-[#40564a] gap-2">
-            <Loader2 className="h-5 w-5 animate-spin text-[#0f4935]" />
-            <span>Loading live PostgreSQL listings...</span>
-          </div>
-        ) : listings.length === 0 ? (
-          <GlassCard className="border-white/80 bg-white/60 p-10 text-center">
-            <p className="text-sm font-semibold text-[#40564a]">{copy.emptyMarket}</p>
-          </GlassCard>
-        ) : (
-          <motion.div
-            className="grid grid-cols-1 gap-6 md:grid-cols-2"
-            initial="hidden"
-            animate="visible"
-            variants={{ visible: { transition: { staggerChildren: 0.1 } } }}
-          >
-            {listings.map((item, index) => {
-              const isOwnListing =
-                user != null && Number(user.id) === Number(item.farmer_id);
-              const isSold = item.status.toLowerCase() === "sold";
+        {/* TAB 1: DIRECT LISTINGS & BIDS */}
+        {activeTab === "direct" ? (
+          loadingListings ? (
+            <div className="flex items-center justify-center py-16 text-sm font-medium text-[#40564a] gap-2">
+              <Loader2 className="h-5 w-5 animate-spin text-[#0f4935]" />
+              <span>Loading live PostgreSQL listings...</span>
+            </div>
+          ) : listings.length === 0 ? (
+            <GlassCard className="border-white/80 bg-white/60 p-10 text-center">
+              <p className="text-sm font-semibold text-[#40564a]">{copy.emptyMarket}</p>
+            </GlassCard>
+          ) : (
+            <motion.div
+              className="grid grid-cols-1 gap-6 md:grid-cols-2"
+              initial="hidden"
+              animate="visible"
+              variants={{ visible: { transition: { staggerChildren: 0.1 } } }}
+            >
+              {listings.map((item, index) => {
+                const isOwnListing =
+                  user != null && Number(user.id) === Number(item.farmer_id);
+                const isSold = item.status.toLowerCase() === "sold";
+                const benchmark = findBenchmark(item.crop_name);
+                const signal = getPriceSignal(item.asking_price_per_kg, benchmark);
 
-              return (
-                <motion.div
-                  key={item.id}
-                  variants={listingVariants}
-                  whileHover={{ y: -4 }}
-                  className={index === 0 ? "group md:col-span-2" : "group"}
-                >
-                  <GlassCard className="h-full border-white/80 bg-white/60 backdrop-blur-xl transition-[border-color,box-shadow] group-hover:border-[#9ecab0] group-hover:shadow-[0_18px_44px_rgba(15,41,30,0.13),inset_0_1px_0_rgba(255,255,255,0.95)]">
-                    <div className="relative">
-                      <div
-                        className={`mb-5 flex flex-col gap-5 ${
-                          index === 0
-                            ? "md:flex-row md:items-start md:justify-between"
-                            : "sm:flex-row sm:items-start sm:justify-between"
-                        }`}
-                      >
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center rounded-full border border-[#d9e7dc] bg-[#e8f2e9] px-3 py-1 text-xs font-semibold text-[#214d38]">
-                              {copy.grade}: {item.grade.replace("Grade ", "")}
+                return (
+                  <motion.div
+                    key={item.id}
+                    variants={listingVariants}
+                    whileHover={{ y: -4 }}
+                    className={index === 0 ? "group md:col-span-2" : "group"}
+                  >
+                    <GlassCard className="h-full border-white/80 bg-white/60 backdrop-blur-xl transition-[border-color,box-shadow] group-hover:border-[#9ecab0] group-hover:shadow-[0_18px_44px_rgba(15,41,30,0.13),inset_0_1px_0_rgba(255,255,255,0.95)]">
+                      <div className="relative">
+                        <div
+                          className={`mb-5 flex flex-col gap-5 ${
+                            index === 0
+                              ? "md:flex-row md:items-start md:justify-between"
+                              : "sm:flex-row sm:items-start sm:justify-between"
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center rounded-full border border-[#d9e7dc] bg-[#e8f2e9] px-3 py-1 text-xs font-semibold text-[#214d38]">
+                                {copy.grade}: {item.grade.replace("Grade ", "")}
+                              </span>
+                              {isOwnListing && (
+                                <span className="inline-flex items-center rounded-full bg-[#0f4935] px-2.5 py-1 text-[11px] font-semibold text-white">
+                                  {copy.yourListing}
+                                </span>
+                              )}
+                              {isSold && (
+                                <span className="inline-flex items-center rounded-full border border-amber-400/50 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
+                                  {copy.soldBadge}
+                                </span>
+                              )}
+                              {signal && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                                    signal === "Above Market"
+                                      ? "border-emerald-200 bg-emerald-100 text-emerald-800"
+                                      : signal === "Below Market"
+                                      ? "border-rose-200 bg-rose-100 text-rose-800"
+                                      : "border-amber-200 bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  <TrendingUp className="h-3 w-3" />
+                                  {signal}
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="max-w-[30rem] text-xl font-extrabold leading-tight text-[#0f291e] md:text-2xl">
+                              {item.crop_name}
+                            </h3>
+                          </div>
+                          <span className="text-xl font-bold tracking-tight text-[#214d38] md:text-2xl">
+                            ৳{item.asking_price_per_kg} / kg
+                          </span>
+                        </div>
+
+                        {benchmark && (
+                          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c6e4d1] bg-[#e5f5e9]/65 px-3.5 py-2 text-xs">
+                            <span className="font-semibold text-[#17452e]">
+                              Live BD Market ({benchmark.commodity_name}): ৳
+                              {benchmark.min_price_bdt}–৳{benchmark.max_price_bdt}/
+                              {benchmark.unit}
                             </span>
-                            {isOwnListing && (
-                              <span className="inline-flex items-center rounded-full bg-[#0f4935] px-2.5 py-1 text-[11px] font-semibold text-white">
-                                {copy.yourListing}
-                              </span>
-                            )}
-                            {isSold && (
-                              <span className="inline-flex items-center rounded-full border border-amber-400/50 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
-                                {copy.soldBadge}
-                              </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("live-market")}
+                              className="font-bold text-[#0f4935] underline cursor-pointer"
+                            >
+                              {copy.viewLiveTab}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#40564a]">
+                          <div className="flex items-center gap-2">
+                            <Tag className="h-4 w-4 text-daichi-sage" />
+                            <span>
+                              {copy.quantity}:{" "}
+                              <strong className="font-semibold text-[#0f291e]">
+                                {item.quantity_kg} kg
+                              </strong>
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-daichi-sage" />
+                            <span>
+                              {copy.harvest}: {formatHarvestDate(item.harvest_date)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <MapPin className="h-4 w-4 text-daichi-sage" />
+                            <span>
+                              {item.farmer_name} ({item.region})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`flex flex-col gap-5 border-t border-[#dce8df] pt-4 ${
+                            index === 0
+                              ? "md:flex-row md:items-end md:justify-between"
+                              : "sm:flex-row sm:items-end sm:justify-between"
+                          }`}
+                        >
+                          <div className={index === 0 ? "md:flex-1" : ""}>
+                            <p className="text-xs font-semibold text-[#40564a]">
+                              {copy.currentBid}
+                            </p>
+                            <p
+                              className={`mt-1 font-black leading-none tracking-tight text-[#0f291e] ${
+                                index === 0 ? "text-4xl md:text-5xl" : "text-2xl"
+                              }`}
+                            >
+                              {item.top_bid ? `৳${item.top_bid} / kg` : copy.noBids}{" "}
+                              {item.bids_count > 0 && (
+                                <span className="text-sm font-medium text-[#52675b]">
+                                  ({item.bids_count} offers)
+                                </span>
+                              )}
+                            </p>
+                            {index === 0 && (
+                              <div className="mt-4 flex flex-wrap gap-2">
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f1dd9f] bg-[#fff8df] px-3 py-1.5 text-xs font-semibold text-[#573e08]">
+                                  <TrendingUp className="h-3.5 w-3.5" />
+                                  {copy.aboveMarket}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c6e4d1] bg-[#e5f5e9] px-3 py-1.5 text-xs font-semibold text-[#17452e]">
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  {copy.noFee}
+                                </span>
+                              </div>
                             )}
                           </div>
-                          <h3 className="max-w-[30rem] text-xl font-extrabold leading-tight text-[#0f291e] md:text-2xl">
-                            {item.crop_name}
-                          </h3>
-                        </div>
-                        <span className="text-xl font-bold tracking-tight text-[#214d38] md:text-2xl">
-                          ৳{item.asking_price_per_kg} / kg
-                        </span>
-                      </div>
 
-                      <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#40564a]">
-                        <div className="flex items-center gap-2">
-                          <Tag className="h-4 w-4 text-daichi-sage" />
-                          <span>
-                            {copy.quantity}:{" "}
-                            <strong className="font-semibold text-[#0f291e]">
-                              {item.quantity_kg} kg
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-4 w-4 text-daichi-sage" />
-                          <span>
-                            {copy.harvest}: {formatHarvestDate(item.harvest_date)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <MapPin className="h-4 w-4 text-daichi-sage" />
-                          <span>
-                            {item.farmer_name} ({item.region})
-                          </span>
-                        </div>
-                      </div>
-
-                      <div
-                        className={`flex flex-col gap-5 border-t border-[#dce8df] pt-4 ${
-                          index === 0
-                            ? "md:flex-row md:items-end md:justify-between"
-                            : "sm:flex-row sm:items-end sm:justify-between"
-                        }`}
-                      >
-                        <div className={index === 0 ? "md:flex-1" : ""}>
-                          <p className="text-xs font-semibold text-[#40564a]">
-                            {copy.currentBid}
-                          </p>
-                          <p
-                            className={`mt-1 font-black leading-none tracking-tight text-[#0f291e] ${
-                              index === 0 ? "text-4xl md:text-5xl" : "text-2xl"
-                            }`}
+                          <motion.button
+                            onClick={() => {
+                              setIsCreateListingOpen(false);
+                              setBannerError(null);
+                              setBidAmount(
+                                String(
+                                  item.top_bid
+                                    ? item.top_bid + 1
+                                    : item.asking_price_per_kg
+                                )
+                              );
+                              setSelectedListing(item);
+                            }}
+                            type="button"
+                            whileTap={{ scale: 0.97 }}
+                            className="inline-flex items-center justify-center gap-1.5 self-start rounded-full border border-[#cbded0] bg-white/80 px-4 py-2.5 text-sm font-bold text-[#17452e] transition hover:border-[#8db49a] hover:bg-white cursor-pointer"
                           >
-                            {item.top_bid ? `৳${item.top_bid} / kg` : copy.noBids}{" "}
-                            {item.bids_count > 0 && (
-                              <span className="text-sm font-medium text-[#52675b]">
-                                ({item.bids_count} offers)
-                              </span>
+                            {isBidder && !isSold ? (
+                              <Gavel className="h-4 w-4 text-[#0f4935]" />
+                            ) : null}
+                            {copy.offers} <ArrowUpRight className="h-4 w-4" />
+                          </motion.button>
+                        </div>
+                      </div>
+                    </GlassCard>
+                  </motion.div>
+                );
+              })}
+            </motion.div>
+          )
+        ) : (
+          /* TAB 2: LIVE BD MARKET BOARD */
+          <div className="space-y-5">
+            <GlassCard className="space-y-4 border-white/80 bg-white/60 backdrop-blur-xl">
+              {/* Live Feed Connection Status Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c6e4d1] bg-[#e5f5e9]/70 px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-2 font-bold text-[#0f291e]">
+                  <Radio
+                    className={`h-4 w-4 ${
+                      isMarketLive ? "animate-pulse text-emerald-600" : "text-amber-600"
+                    }`}
+                  />
+                  <span>
+                    {isMarketLive ? "Live Market Connected" : "Cached Market Snapshot"}
+                  </span>
+                  <span className="font-normal text-[#40564a]">• {marketSource}</span>
+                </div>
+                <span className="text-[11px] font-medium text-[#40564a]">
+                  Updated: {formatSyncTime(marketSyncedAt)}
+                </span>
+              </div>
+
+              {/* Search & Category Filter */}
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#40564a]" />
+                  <input
+                    type="text"
+                    value={marketSearch}
+                    onChange={(e) => setMarketSearch(e.target.value)}
+                    placeholder={copy.searchLive}
+                    className="w-full rounded-xl border border-white/90 bg-white/85 py-2.5 pl-10 pr-4 text-sm text-[#0f291e] outline-none focus:border-[#0f4935]"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {marketCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setMarketCategory(cat)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        marketCategory === cat
+                          ? "bg-[#0f4935] text-white"
+                          : "bg-white/75 text-[#40564a] hover:bg-white"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </GlassCard>
+
+            {loadingMarket ? (
+              <div className="flex items-center justify-center py-16 text-sm font-medium text-[#40564a] gap-2">
+                <Loader2 className="h-5 w-5 animate-spin text-[#0f4935]" />
+                <span>Connecting to live Bangladesh market prices...</span>
+              </div>
+            ) : filteredMarketPrices.length === 0 ? (
+              <GlassCard className="border-white/80 bg-white/60 p-10 text-center space-y-3">
+                <p className="text-sm font-semibold text-[#40564a]">
+                  No live market prices loaded yet.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSyncLiveMarket}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0f4935] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {copy.syncPrices}
+                </button>
+              </GlassCard>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredMarketPrices.map((item) => (
+                  <motion.div
+                    key={item.id}
+                    variants={listingVariants}
+                    initial="hidden"
+                    animate="visible"
+                    className="group"
+                  >
+                    <GlassCard className="flex h-full flex-col justify-between gap-4 border-white/80 bg-white/65 backdrop-blur-xl">
+                      <div className="space-y-3">
+                        <CropPhotoBanner
+                          imageKey={item.image_key}
+                          title={item.commodity_name}
+                          badgeText={item.category}
+                        />
+
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-lg font-extrabold text-[#0f291e]">
+                              {language === "bn" && item.commodity_name_bn
+                                ? item.commodity_name_bn
+                                : item.commodity_name}
+                            </h3>
+                            {language === "en" && item.commodity_name_bn && (
+                              <p className="text-xs font-medium text-[#40564a]">
+                                {item.commodity_name_bn}
+                              </p>
                             )}
-                          </p>
-                          {index === 0 && (
-                            <div className="mt-4 flex flex-wrap gap-2">
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f1dd9f] bg-[#fff8df] px-3 py-1.5 text-xs font-semibold text-[#573e08]">
-                                <TrendingUp className="h-3.5 w-3.5" />
-                                {copy.aboveMarket}
-                              </span>
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#c6e4d1] bg-[#e5f5e9] px-3 py-1.5 text-xs font-semibold text-[#17452e]">
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                                {copy.noFee}
-                              </span>
-                            </div>
+                          </div>
+
+                          {item.change_pct !== 0 && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                item.change_pct > 0
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {item.change_pct > 0 ? (
+                                <TrendingUp className="h-3 w-3" />
+                              ) : (
+                                <TrendingDown className="h-3 w-3" />
+                              )}
+                              {item.change_pct > 0 ? "+" : ""}
+                              {item.change_pct}%
+                            </span>
                           )}
                         </div>
 
-                        <motion.button
-                          onClick={() => {
-                            setIsCreateListingOpen(false);
-                            setBannerError(null);
-                            setBidAmount(
-                              String(
-                                item.top_bid
-                                  ? item.top_bid + 1
-                                  : item.asking_price_per_kg
-                              )
-                            );
-                            setSelectedListing(item);
-                          }}
-                          type="button"
-                          whileTap={{ scale: 0.97 }}
-                          className="inline-flex items-center justify-center gap-1.5 self-start rounded-full border border-[#cbded0] bg-white/80 px-4 py-2.5 text-sm font-bold text-[#17452e] transition hover:border-[#8db49a] hover:bg-white cursor-pointer"
-                        >
-                          {isBidder && !isSold ? (
-                            <Gavel className="h-4 w-4 text-[#0f4935]" />
-                          ) : null}
-                          {copy.offers} <ArrowUpRight className="h-4 w-4" />
-                        </motion.button>
+                        <div className="rounded-xl bg-white/80 p-3 border border-[#dce8df]">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#40564a]">
+                            Official BD Market Rate
+                          </p>
+                          <p className="mt-0.5 text-xl font-black text-[#0f291e]">
+                            ৳{item.min_price_bdt} – ৳{item.max_price_bdt}
+                            <span className="text-xs font-semibold text-[#40564a]">
+                              {" "}
+                              / {item.unit}
+                            </span>
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  </GlassCard>
-                </motion.div>
-              );
-            })}
-          </motion.div>
+
+                      <div className="space-y-2.5 border-t border-[#dce8df] pt-3">
+                        <div className="flex items-center justify-between text-[11px] text-[#40564a]">
+                          <span className="truncate font-semibold text-[#0f4935]">
+                            {item.source}
+                          </span>
+                          <span className="shrink-0">{formatSyncTime(item.updated_at)}</span>
+                        </div>
+
+                        {isFarmer && (
+                          <button
+                            type="button"
+                            onClick={() => openCreateFromLiveItem(item)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0f4935] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#0b3d2c] cursor-pointer"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {copy.listThisCrop}
+                          </button>
+                        )}
+                      </div>
+                    </GlassCard>
+                  </motion.div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Farmer Create Listing Drawer */}
@@ -595,16 +1186,41 @@ export default function MarketplacePage() {
                 </button>
               </div>
               <form onSubmit={handleCreateListing} className="space-y-4">
-                <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
-                  {copy.cropName}
-                  <input
-                    name="crop"
-                    required
-                    maxLength={100}
-                    className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
-                    placeholder="e.g. Organic BRRI Dhan-28 Rice"
-                  />
-                </label>
+                <div className="space-y-1.5">
+                  <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
+                    {copy.cropName}
+                    <input
+                      name="crop"
+                      required
+                      maxLength={100}
+                      value={draftCrop}
+                      onChange={(e) => setDraftCrop(e.target.value)}
+                      className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
+                      placeholder="e.g. Organic BRRI Dhan-28 Rice"
+                    />
+                  </label>
+                  {draftBenchmark && (
+                    <div className="flex items-center justify-between rounded-xl border border-[#c6e4d1] bg-[#e5f5e9] px-3 py-2 text-xs text-[#17452e]">
+                      <span>
+                        BD Rate ({draftBenchmark.commodity_name}):{" "}
+                        <strong>
+                          ৳{draftBenchmark.min_price_bdt}–৳{draftBenchmark.max_price_bdt}/
+                          {draftBenchmark.unit}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftAskingPrice(String(draftBenchmark.midpoint_bdt))
+                        }
+                        className="font-bold underline cursor-pointer"
+                      >
+                        Use avg
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
                   {copy.quantityKg}
                   <input
@@ -613,10 +1229,13 @@ export default function MarketplacePage() {
                     required
                     min="1"
                     step="any"
+                    value={draftQuantity}
+                    onChange={(e) => setDraftQuantity(e.target.value)}
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                     placeholder="500"
                   />
                 </label>
+
                 <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
                   {copy.askingPrice}
                   <input
@@ -625,19 +1244,25 @@ export default function MarketplacePage() {
                     required
                     min="0.01"
                     step="0.01"
+                    value={draftAskingPrice}
+                    onChange={(e) => setDraftAskingPrice(e.target.value)}
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                     placeholder="48"
                   />
                 </label>
+
                 <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
                   {copy.harvestDate}
                   <input
                     name="harvestDate"
                     type="date"
                     required
+                    value={draftHarvestDate}
+                    onChange={(e) => setDraftHarvestDate(e.target.value)}
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                   />
                 </label>
+
                 <div className="space-y-1 text-sm font-medium text-daichi-charcoal">
                   <div className="flex items-center justify-between">
                     <span>{copy.locationLabel}</span>
@@ -658,12 +1283,14 @@ export default function MarketplacePage() {
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                   />
                 </div>
+
                 <label className="block space-y-1 text-sm font-medium text-daichi-charcoal">
                   {copy.grade}
                   <select
                     name="grade"
+                    value={draftGrade}
+                    onChange={(e) => setDraftGrade(e.target.value)}
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
-                    defaultValue="Grade A"
                   >
                     <option>Grade A+</option>
                     <option>Grade A</option>
@@ -671,6 +1298,7 @@ export default function MarketplacePage() {
                     <option>Grade C</option>
                   </select>
                 </label>
+
                 <button
                   type="submit"
                   disabled={submitting}
@@ -729,6 +1357,19 @@ export default function MarketplacePage() {
                     <X className="h-5 w-5" />
                   </button>
                 </div>
+
+                {selectedBenchmark && (
+                  <div className="rounded-2xl border border-[#c6e4d1] bg-[#e5f5e9]/75 p-3.5 text-xs text-[#17452e]">
+                    <p className="font-bold">
+                      Live BD Market ({selectedBenchmark.commodity_name}): ৳
+                      {selectedBenchmark.min_price_bdt}–৳{selectedBenchmark.max_price_bdt}
+                      /{selectedBenchmark.unit}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#40564a]">
+                      Source: {selectedBenchmark.source}
+                    </p>
+                  </div>
+                )}
 
                 {/* Bidder Action: Place a New Offer */}
                 {isBidder && selectedListing.status.toLowerCase() === "open" && (
