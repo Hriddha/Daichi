@@ -24,9 +24,12 @@ import {
   Search,
   Radio,
   Sparkles,
+  Languages,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type Language = "en" | "bn";
 
 type Bid = {
   id: number;
@@ -76,6 +79,8 @@ type StoredUser = {
   region_or_org?: string;
 };
 
+type PriceSignalKey = "above" | "below" | "fair";
+
 const listingVariants: Variants = {
   hidden: { opacity: 0, y: 18 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } },
@@ -83,24 +88,24 @@ const listingVariants: Variants = {
 
 const CROP_VISUAL_META: Record<
   string,
-  { bg: string; accent: string; label: string; emoji: string }
+  { bg: string; accent: string; label: string; labelBn: string; emoji: string }
 > = {
-  rice: { bg: "from-amber-100 via-yellow-50 to-emerald-100", accent: "#92400e", label: "Paddy & Rice", emoji: "🌾" },
-  grain: { bg: "from-orange-100 via-amber-50 to-yellow-100", accent: "#9a3412", label: "Grains & Flour", emoji: "🫓" },
-  lentil: { bg: "from-yellow-100 via-amber-50 to-orange-100", accent: "#854d0e", label: "Pulses & Daal", emoji: "🫘" },
-  potato: { bg: "from-stone-200 via-amber-50 to-orange-100", accent: "#78350f", label: "Root Crops", emoji: "🥔" },
-  onion: { bg: "from-rose-100 via-pink-50 to-amber-50", accent: "#9f1239", label: "Bulb Spices", emoji: "🧅" },
-  garlic: { bg: "from-slate-100 via-stone-50 to-amber-50", accent: "#475569", label: "Garlic", emoji: "🧄" },
-  ginger: { bg: "from-amber-100 via-orange-50 to-stone-100", accent: "#92400e", label: "Ginger", emoji: "🫚" },
-  chili: { bg: "from-emerald-100 via-lime-50 to-rose-100", accent: "#166534", label: "Fresh Chili", emoji: "🌶️" },
-  vegetable: { bg: "from-emerald-100 via-green-50 to-teal-100", accent: "#065f46", label: "Vegetables", emoji: "🥬" },
-  oil: { bg: "from-yellow-100 via-amber-100 to-lime-50", accent: "#854d0e", label: "Edible Oil", emoji: "🫒" },
-  sugar: { bg: "from-sky-50 via-stone-50 to-amber-50", accent: "#0f766e", label: "Sugar & Gur", emoji: "🧂" },
-  salt: { bg: "from-cyan-50 via-slate-50 to-white", accent: "#0e7490", label: "Essentials", emoji: "🧂" },
-  poultry: { bg: "from-orange-100 via-amber-50 to-rose-50", accent: "#9a3412", label: "Poultry", emoji: "🍗" },
-  egg: { bg: "from-amber-100 via-orange-50 to-yellow-50", accent: "#92400e", label: "Farm Eggs", emoji: "🥚" },
-  meat: { bg: "from-rose-100 via-red-50 to-amber-50", accent: "#991b1b", label: "Livestock", emoji: "🥩" },
-  harvest: { bg: "from-emerald-100 via-teal-50 to-amber-50", accent: "#0f291e", label: "Fresh Harvest", emoji: "🌿" },
+  rice: { bg: "from-amber-100 via-yellow-50 to-emerald-100", accent: "#92400e", label: "Paddy & Rice", labelBn: "ধান ও চাল", emoji: "🌾" },
+  grain: { bg: "from-orange-100 via-amber-50 to-yellow-100", accent: "#9a3412", label: "Grains & Flour", labelBn: "শস্য ও আটা", emoji: "🫓" },
+  lentil: { bg: "from-yellow-100 via-amber-50 to-orange-100", accent: "#854d0e", label: "Pulses & Daal", labelBn: "ডাল জাতীয়", emoji: "🫘" },
+  potato: { bg: "from-stone-200 via-amber-50 to-orange-100", accent: "#78350f", label: "Root Crops", labelBn: "আলু ও কন্দ", emoji: "🥔" },
+  onion: { bg: "from-rose-100 via-pink-50 to-amber-50", accent: "#9f1239", label: "Bulb Spices", labelBn: "পেঁয়াজ ও মসলা", emoji: "🧅" },
+  garlic: { bg: "from-slate-100 via-stone-50 to-amber-50", accent: "#475569", label: "Garlic", labelBn: "রসুন", emoji: "🧄" },
+  ginger: { bg: "from-amber-100 via-orange-50 to-stone-100", accent: "#92400e", label: "Ginger", labelBn: "আদা", emoji: "🫚" },
+  chili: { bg: "from-emerald-100 via-lime-50 to-rose-100", accent: "#166534", label: "Fresh Chili", labelBn: "কাঁচা মরিচ", emoji: "🌶️" },
+  vegetable: { bg: "from-emerald-100 via-green-50 to-teal-100", accent: "#065f46", label: "Vegetables", labelBn: "শাকসবজি", emoji: "🥬" },
+  oil: { bg: "from-yellow-100 via-amber-100 to-lime-50", accent: "#854d0e", label: "Edible Oil", labelBn: "ভোজ্য তেল", emoji: "🫒" },
+  sugar: { bg: "from-sky-50 via-stone-50 to-amber-50", accent: "#0f766e", label: "Sugar & Gur", labelBn: "চিনি ও গুড়", emoji: "🧂" },
+  salt: { bg: "from-cyan-50 via-slate-50 to-white", accent: "#0e7490", label: "Essentials", labelBn: "নিত্যপ্রয়োজনীয়", emoji: "🧂" },
+  poultry: { bg: "from-orange-100 via-amber-50 to-rose-50", accent: "#9a3412", label: "Poultry", labelBn: "পোল্ট্রি", emoji: "🍗" },
+  egg: { bg: "from-amber-100 via-orange-50 to-yellow-50", accent: "#92400e", label: "Farm Eggs", labelBn: "খামারের ডিম", emoji: "🥚" },
+  meat: { bg: "from-rose-100 via-red-50 to-amber-50", accent: "#991b1b", label: "Livestock", labelBn: "প্রাণিসম্পদ", emoji: "🥩" },
+  harvest: { bg: "from-emerald-100 via-teal-50 to-amber-50", accent: "#0f291e", label: "Fresh Harvest", labelBn: "তাজা ফসল", emoji: "🌿" },
 };
 
 function inferCropKey(name: string): string {
@@ -123,8 +128,8 @@ function inferCropKey(name: string): string {
   return "harvest";
 }
 
-function formatHarvestDate(date: string) {
-  return new Intl.DateTimeFormat("en-US", {
+function formatHarvestDate(date: string, lang: Language) {
+  return new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-US", {
     month: "short",
     day: "2-digit",
     year: "numeric",
@@ -132,35 +137,40 @@ function formatHarvestDate(date: string) {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
-function formatSyncTime(iso: string) {
-  if (!iso) return "Just now";
+function formatSyncTime(iso: string, lang: Language) {
+  if (!iso) return lang === "bn" ? "এইমাত্র" : "Just now";
   try {
-    return new Intl.DateTimeFormat("en-BD", {
+    return new Intl.DateTimeFormat(lang === "bn" ? "bn-BD" : "en-BD", {
       month: "short",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(iso));
   } catch {
-    return "Just now";
+    return lang === "bn" ? "এইমাত্র" : "Just now";
   }
 }
 
-function getPriceSignal(price: number, benchmark: LivePriceItem | null): string | null {
+function getPriceSignal(
+  price: number,
+  benchmark: LivePriceItem | null
+): PriceSignalKey | null {
   if (!benchmark) return null;
-  if (price > benchmark.max_price_bdt) return "Above Market";
-  if (price < benchmark.min_price_bdt) return "Below Market";
-  return "Fair Market Rate";
+  if (price > benchmark.max_price_bdt) return "above";
+  if (price < benchmark.min_price_bdt) return "below";
+  return "fair";
 }
 
 function CropPhotoBanner({
   imageKey,
   title,
   badgeText,
+  language,
 }: {
   imageKey: string;
   title: string;
   badgeText?: string;
+  language: Language;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const meta = CROP_VISUAL_META[imageKey] || CROP_VISUAL_META.harvest;
@@ -191,7 +201,7 @@ function CropPhotoBanner({
             className="mt-2 rounded-full bg-white/75 px-3 py-0.5 text-[11px] font-bold tracking-wide backdrop-blur-sm"
             style={{ color: meta.accent }}
           >
-            {meta.label}
+            {language === "bn" ? meta.labelBn : meta.label}
           </span>
         </div>
       )}
@@ -227,7 +237,7 @@ export default function MarketplacePage() {
   // Drawers & UI state
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
-  const [language, setLanguage] = useState<"en" | "bn">("en");
+  const [language, setLanguage] = useState<Language>("en");
 
   // Create Listing form fields (controlled so Live Market tab can pre-fill them)
   const [draftCrop, setDraftCrop] = useState("");
@@ -248,6 +258,19 @@ export default function MarketplacePage() {
   const isFarmer = user?.role === "farmer";
   const isBidder = user?.role === "bidder";
 
+  // Hydrate shared language preference across pages
+  useEffect(() => {
+    const savedLang = localStorage.getItem("daichi_lang");
+    if (savedLang === "en" || savedLang === "bn") {
+      setLanguage(savedLang);
+    }
+  }, []);
+
+  const handleLanguageChange = (nextLang: Language) => {
+    setLanguage(nextLang);
+    localStorage.setItem("daichi_lang", nextLang);
+  };
+
   const copy =
     language === "en"
       ? {
@@ -255,6 +278,7 @@ export default function MarketplacePage() {
           subtitle: isBidder
             ? "Source verified harvests directly from farm gates with live Bangladesh market benchmarks."
             : "Your harvest, offered directly to buyers—backed by live Bangladesh market rates.",
+          langLabel: "Switch language",
           tabDirect: "Direct Listings & Bids",
           tabLive: "Live BD Market",
           create: "Create New Listing",
@@ -262,21 +286,26 @@ export default function MarketplacePage() {
           syncingPrices: "Syncing...",
           currentBid: "Current High Bid",
           offers: isBidder ? "Place Bid / Offers" : "Review Offers",
+          offersCountLabel: "offers",
           noBids: "No offers yet",
           quantity: "Quantity",
           harvest: "Harvest date",
           locationLabel: "Farm location (Current)",
           detectGps: "Use Current GPS",
+          detectingGps: "Detecting...",
           aboveMarket: "Direct farm-gate rate",
           noFee: "0% Middleman fee",
           createTitle: "Create New Listing",
           cropName: "Crop name",
+          cropPlaceholder: "e.g. Organic BRRI Dhan-28 Rice",
           quantityKg: "Quantity (kg)",
           askingPrice: "Asking price (৳ per kg)",
           harvestDate: "Harvest date",
           publish: "Publish to PostgreSQL",
+          saving: "Saving...",
           receivedOffers: isBidder ? "Live Market Bids" : "Buyer Offers",
           close: "Close drawer",
+          closeCreate: "Close create listing form",
           payment: "Payment on delivery",
           accept: "Accept Fair Bid",
           accepted: "Accepted & Synced",
@@ -286,18 +315,39 @@ export default function MarketplacePage() {
             "This listing is live on PostgreSQL. Offers will appear here as buyers bid.",
           placeBidLabel: "Your offer (৳ per kg)",
           submitBid: "Submit Offer",
+          submittingBid: "Submitting...",
           soldBadge: "Deal Closed",
           yourListing: "Your Listing",
-          emptyMarket: "No produce listings yet. Farmers can publish the first harvest above.",
+          emptyMarket:
+            "No produce listings yet. Farmers can publish the first harvest above.",
+          loadingListings: "Loading live PostgreSQL listings...",
+          loadingMarket: "Connecting to live Bangladesh market prices...",
+          emptyLiveMarket: "No live market prices loaded yet.",
           searchLive: "Search rice, onion, daal, chili...",
+          allCategory: "All",
           listThisCrop: "List This Crop",
           viewLiveTab: "View Live Tab",
+          liveBdMarket: "Live BD Market",
+          officialRate: "Official BD Market Rate",
+          liveConnected: "Live Market Connected",
+          cachedSnapshot: "Cached Market Snapshot",
+          updatedLabel: "Updated:",
+          bdRateLabel: "BD Rate",
+          useAvg: "Use avg",
+          askingLabel: "Asking:",
+          sourceLabel: "Source:",
+          signals: {
+            above: "Above Market",
+            below: "Below Market",
+            fair: "Fair Market Rate",
+          },
         }
       : {
           title: "কৃষিপণ্য বাজার",
           subtitle: isBidder
             ? "সরাসরি কৃষকের ক্ষেত থেকে মানসম্মত ফসল কিনুন — লাইভ বাজারদরের সাথে।"
             : "আপনার ফসল, সরাসরি ক্রেতার কাছে — সরকারি বাজারদর যাচাই করে।",
+          langLabel: "ভাষা পরিবর্তন করুন",
           tabDirect: "সরাসরি বাজার ও দরদাম",
           tabLive: "লাইভ বাংলাদেশ বাজার",
           create: "নতুন পণ্য যোগ করুন",
@@ -305,35 +355,61 @@ export default function MarketplacePage() {
           syncingPrices: "আপডেট হচ্ছে...",
           currentBid: "সর্বোচ্চ দর",
           offers: isBidder ? "দর দিন / দেখুন" : "দর দেখুন",
+          offersCountLabel: "টি দর",
           noBids: "এখনও কোনো দর নেই",
           quantity: "পরিমাণ",
           harvest: "ফসল তোলার তারিখ",
           locationLabel: "বর্তমান অবস্থান",
           detectGps: "বর্তমান লোকেশন নিন",
+          detectingGps: "শনাক্ত করা হচ্ছে...",
           aboveMarket: "সরাসরি খামার দর",
           noFee: "০% মধ্যস্বত্বভোগীর ফি",
           createTitle: "নতুন পণ্য যোগ করুন",
           cropName: "ফসলের নাম",
+          cropPlaceholder: "যেমন: অর্গানিক ব্রি ধান-২৮ চাল",
           quantityKg: "পরিমাণ (কেজি)",
           askingPrice: "দাম (৳ প্রতি কেজি)",
           harvestDate: "ফসল তোলার তারিখ",
           publish: "পণ্য তালিকাভুক্ত করুন",
+          saving: "সংরক্ষণ হচ্ছে...",
           receivedOffers: isBidder ? "চলমান ক্রেতার দর" : "ক্রেতার দর",
           close: "বন্ধ করুন",
+          closeCreate: "ফর্ম বন্ধ করুন",
           payment: "পণ্য পৌঁছালে মূল্য পরিশোধ",
           accept: "ন্যায্য দর গ্রহণ করুন",
           accepted: "দর গৃহীত হয়েছে",
           grade: "পণ্যের মান",
           emptyTitle: "এখনও কোনো ক্রেতার দর নেই",
-          emptyCopy: "আপনার পণ্য তালিকাভুক্ত হয়েছে। ক্রেতারা দর দিলে এখানে দেখতে পাবেন।",
+          emptyCopy:
+            "আপনার পণ্য তালিকাভুক্ত হয়েছে। ক্রেতারা দর দিলে এখানে দেখতে পাবেন।",
           placeBidLabel: "আপনার দর (৳ প্রতি কেজি)",
           submitBid: "দর জমা দিন",
+          submittingBid: "জমা হচ্ছে...",
           soldBadge: "বিক্রিত",
           yourListing: "আপনার পণ্য",
-          emptyMarket: "এখনও কোনো পণ্য নেই। কৃষকরা উপরে নতুন পণ্য যোগ করতে পারবেন।",
+          emptyMarket:
+            "এখনও কোনো পণ্য নেই। কৃষকরা উপরে নতুন পণ্য যোগ করতে পারবেন।",
+          loadingListings: "সরাসরি বাজারের তালিকা লোড হচ্ছে...",
+          loadingMarket: "লাইভ বাংলাদেশের বাজারদরের সাথে সংযোগ হচ্ছে...",
+          emptyLiveMarket: "এখনও কোনো লাইভ বাজারদর লোড হয়নি।",
           searchLive: "চাল, পেঁয়াজ, ডাল, মরিচ খুঁজুন...",
+          allCategory: "সব",
           listThisCrop: "এই ফসল বিক্রি করুন",
           viewLiveTab: "লাইভ বাজার দেখুন",
+          liveBdMarket: "লাইভ বাজারদর",
+          officialRate: "সরকারি বাজারদর",
+          liveConnected: "লাইভ বাজার সংযুক্ত",
+          cachedSnapshot: "সংরক্ষিত বাজারদর",
+          updatedLabel: "আপডেট:",
+          bdRateLabel: "বাজারদর",
+          useAvg: "গড় দর বসান",
+          askingLabel: "চাহিদা দর:",
+          sourceLabel: "সূত্র:",
+          signals: {
+            above: "বাজারের উপরে",
+            below: "বাজারের নিচে",
+            fair: "ন্যায্য বাজারদর",
+          },
         };
 
   const detectCurrentLocation = useCallback(() => {
@@ -496,7 +572,11 @@ export default function MarketplacePage() {
       setMarketSource(data.source_used || "DAM Live");
       setMarketSyncedAt(data.synced_at || "");
       setIsMarketLive(Boolean(data.live));
-      setBannerSuccess(`Synced ${data.total} commodities via ${data.source_used}.`);
+      setBannerSuccess(
+        language === "bn"
+          ? `${data.source_used} থেকে ${data.total}টি পণ্যের দর আপডেট হয়েছে।`
+          : `Synced ${data.total} commodities via ${data.source_used}.`
+      );
     } catch (err: unknown) {
       setBannerError(
         err instanceof Error ? err.message : "Failed to sync live market prices."
@@ -549,7 +629,9 @@ export default function MarketplacePage() {
       setDraftQuantity("");
       setDraftAskingPrice("");
       setBannerSuccess(
-        `Published "${data.crop_name}" (${data.region}) to PostgreSQL marketplace.`
+        language === "bn"
+          ? `"${data.crop_name}" (${data.region}) মার্কেটপ্লেসে প্রকাশিত হয়েছে।`
+          : `Published "${data.crop_name}" (${data.region}) to PostgreSQL marketplace.`
       );
     } catch (err: unknown) {
       setBannerError(err instanceof Error ? err.message : "Failed to publish listing.");
@@ -588,7 +670,9 @@ export default function MarketplacePage() {
 
       setBidAmount("");
       setBannerSuccess(
-        `Offer of ৳${data.offered_price_per_kg}/kg placed on ${selectedListing.crop_name}.`
+        language === "bn"
+          ? `${selectedListing.crop_name}-এর জন্য ৳${data.offered_price_per_kg}/কেজি দর জমা হয়েছে।`
+          : `Offer of ৳${data.offered_price_per_kg}/kg placed on ${selectedListing.crop_name}.`
       );
       await fetchListings();
     } catch (err: unknown) {
@@ -617,7 +701,9 @@ export default function MarketplacePage() {
       if (!res.ok) throw new Error(data.detail || "Could not accept bid.");
 
       setBannerSuccess(
-        `Bid accepted! ৳${data.payout_bdt.toLocaleString()} auto-synced to your Finance Ledger.`
+        language === "bn"
+          ? `দর গৃহীত হয়েছে! ৳${data.payout_bdt.toLocaleString()} আপনার হিসাব খাতায় যুক্ত হয়েছে।`
+          : `Bid accepted! ৳${data.payout_bdt.toLocaleString()} auto-synced to your Finance Ledger.`
       );
       await fetchListings();
     } catch (err: unknown) {
@@ -631,41 +717,67 @@ export default function MarketplacePage() {
     ? findBenchmark(selectedListing.crop_name)
     : null;
 
+  const getCommodityDisplayName = (item: LivePriceItem) =>
+    language === "bn" && item.commodity_name_bn
+      ? item.commodity_name_bn
+      : item.commodity_name;
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-7 text-[#0f291e]">
+      <div lang={language} className="space-y-7 text-[#0f291e]">
         {/* Header Bar */}
         <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div>
-            <div className="mb-3 flex flex-wrap items-center gap-3">
-              <h2 className="text-3xl font-black tracking-tight text-[#0f291e] md:text-[2.4rem]">
-                {copy.title}
-              </h2>
-              <div className="relative flex items-center rounded-full border border-white/90 bg-white/55 p-1 shadow-[inset_0_1px_2px_rgba(15,41,30,0.08)] backdrop-blur-xl">
-                {(["bn", "en"] as const).map((option) => (
-                  <button
-                    type="button"
-                    key={option}
-                    onClick={() => setLanguage(option)}
-                    aria-pressed={language === option}
-                    className="relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold text-[#0f291e] cursor-pointer"
-                  >
-                    {language === option && (
-                      <motion.span
-                        layoutId="marketplace-language-pill"
-                        className="absolute inset-0 -z-10 rounded-full border border-white/90 bg-white/90 shadow-sm"
-                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      />
-                    )}
-                    {option === "bn" ? "বাংলা" : "EN"}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <h2 className="mb-2 text-3xl font-black tracking-tight text-[#0f291e] md:text-[2.4rem]">
+              {copy.title}
+            </h2>
             <p className="text-sm text-[#40564a] md:text-base">{copy.subtitle}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
+            {/* Shared English / Bangla Switcher */}
+            <div
+              role="group"
+              aria-label={copy.langLabel}
+              className="inline-flex items-center gap-1 p-1 rounded-warm bg-white/80 border border-daichi-charcoal/15 shadow-xs"
+            >
+              <Languages className="w-3.5 h-3.5 text-daichi-forest ml-1.5 mr-0.5 shrink-0" />
+              {(
+                [
+                  { code: "en", label: "EN" },
+                  { code: "bn", label: "বাংলা" },
+                ] as const
+              ).map((option) => {
+                const isSelected = language === option.code;
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    onClick={() => handleLanguageChange(option.code)}
+                    aria-pressed={isSelected}
+                    className={`relative px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      isSelected
+                        ? "text-white"
+                        : "text-daichi-muted hover:text-daichi-charcoal"
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="marketplaceLangToggle"
+                        transition={{
+                          type: "spring",
+                          stiffness: 420,
+                          damping: 32,
+                        }}
+                        className="absolute inset-0 bg-daichi-forest rounded-lg shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             {activeTab === "live-market" && (
               <motion.button
                 type="button"
@@ -809,7 +921,7 @@ export default function MarketplacePage() {
           loadingListings ? (
             <div className="flex items-center justify-center py-16 text-sm font-medium text-[#40564a] gap-2">
               <Loader2 className="h-5 w-5 animate-spin text-[#0f4935]" />
-              <span>Loading live PostgreSQL listings...</span>
+              <span>{copy.loadingListings}</span>
             </div>
           ) : listings.length === 0 ? (
             <GlassCard className="border-white/80 bg-white/60 p-10 text-center">
@@ -827,7 +939,7 @@ export default function MarketplacePage() {
                   user != null && Number(user.id) === Number(item.farmer_id);
                 const isSold = item.status.toLowerCase() === "sold";
                 const benchmark = findBenchmark(item.crop_name);
-                const signal = getPriceSignal(item.asking_price_per_kg, benchmark);
+                const signalKey = getPriceSignal(item.asking_price_per_kg, benchmark);
 
                 return (
                   <motion.div
@@ -860,18 +972,18 @@ export default function MarketplacePage() {
                                   {copy.soldBadge}
                                 </span>
                               )}
-                              {signal && (
+                              {signalKey && (
                                 <span
                                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                                    signal === "Above Market"
+                                    signalKey === "above"
                                       ? "border-emerald-200 bg-emerald-100 text-emerald-800"
-                                      : signal === "Below Market"
+                                      : signalKey === "below"
                                       ? "border-rose-200 bg-rose-100 text-rose-800"
                                       : "border-amber-200 bg-amber-100 text-amber-800"
                                   }`}
                                 >
                                   <TrendingUp className="h-3 w-3" />
-                                  {signal}
+                                  {copy.signals[signalKey]}
                                 </span>
                               )}
                             </div>
@@ -887,7 +999,7 @@ export default function MarketplacePage() {
                         {benchmark && (
                           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c6e4d1] bg-[#e5f5e9]/65 px-3.5 py-2 text-xs">
                             <span className="font-semibold text-[#17452e]">
-                              Live BD Market ({benchmark.commodity_name}): ৳
+                              {copy.liveBdMarket} ({getCommodityDisplayName(benchmark)}): ৳
                               {benchmark.min_price_bdt}–৳{benchmark.max_price_bdt}/
                               {benchmark.unit}
                             </span>
@@ -914,7 +1026,8 @@ export default function MarketplacePage() {
                           <div className="flex items-center gap-2">
                             <Calendar className="h-4 w-4 text-daichi-sage" />
                             <span>
-                              {copy.harvest}: {formatHarvestDate(item.harvest_date)}
+                              {copy.harvest}:{" "}
+                              {formatHarvestDate(item.harvest_date, language)}
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -944,7 +1057,7 @@ export default function MarketplacePage() {
                               {item.top_bid ? `৳${item.top_bid} / kg` : copy.noBids}{" "}
                               {item.bids_count > 0 && (
                                 <span className="text-sm font-medium text-[#52675b]">
-                                  ({item.bids_count} offers)
+                                  ({item.bids_count} {copy.offersCountLabel})
                                 </span>
                               )}
                             </p>
@@ -1005,12 +1118,12 @@ export default function MarketplacePage() {
                     }`}
                   />
                   <span>
-                    {isMarketLive ? "Live Market Connected" : "Cached Market Snapshot"}
+                    {isMarketLive ? copy.liveConnected : copy.cachedSnapshot}
                   </span>
                   <span className="font-normal text-[#40564a]">• {marketSource}</span>
                 </div>
                 <span className="text-[11px] font-medium text-[#40564a]">
-                  Updated: {formatSyncTime(marketSyncedAt)}
+                  {copy.updatedLabel} {formatSyncTime(marketSyncedAt, language)}
                 </span>
               </div>
 
@@ -1038,7 +1151,7 @@ export default function MarketplacePage() {
                           : "bg-white/75 text-[#40564a] hover:bg-white"
                       }`}
                     >
-                      {cat}
+                      {cat === "All" ? copy.allCategory : cat}
                     </button>
                   ))}
                 </div>
@@ -1048,12 +1161,12 @@ export default function MarketplacePage() {
             {loadingMarket ? (
               <div className="flex items-center justify-center py-16 text-sm font-medium text-[#40564a] gap-2">
                 <Loader2 className="h-5 w-5 animate-spin text-[#0f4935]" />
-                <span>Connecting to live Bangladesh market prices...</span>
+                <span>{copy.loadingMarket}</span>
               </div>
             ) : filteredMarketPrices.length === 0 ? (
               <GlassCard className="border-white/80 bg-white/60 p-10 text-center space-y-3">
                 <p className="text-sm font-semibold text-[#40564a]">
-                  No live market prices loaded yet.
+                  {copy.emptyLiveMarket}
                 </p>
                 <button
                   type="button"
@@ -1078,27 +1191,19 @@ export default function MarketplacePage() {
                       <div className="space-y-3">
                         <CropPhotoBanner
                           imageKey={item.image_key}
-                          title={item.commodity_name}
+                          title={getCommodityDisplayName(item)}
                           badgeText={item.category}
+                          language={language}
                         />
 
                         <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-lg font-extrabold text-[#0f291e]">
-                              {language === "bn" && item.commodity_name_bn
-                                ? item.commodity_name_bn
-                                : item.commodity_name}
-                            </h3>
-                            {language === "en" && item.commodity_name_bn && (
-                              <p className="text-xs font-medium text-[#40564a]">
-                                {item.commodity_name_bn}
-                              </p>
-                            )}
-                          </div>
+                          <h3 className="text-lg font-extrabold text-[#0f291e]">
+                            {getCommodityDisplayName(item)}
+                          </h3>
 
                           {item.change_pct !== 0 && (
                             <span
-                              className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold shrink-0 ${
                                 item.change_pct > 0
                                   ? "bg-emerald-100 text-emerald-800"
                                   : "bg-rose-100 text-rose-800"
@@ -1117,7 +1222,7 @@ export default function MarketplacePage() {
 
                         <div className="rounded-xl bg-white/80 p-3 border border-[#dce8df]">
                           <p className="text-[11px] font-semibold uppercase tracking-wide text-[#40564a]">
-                            Official BD Market Rate
+                            {copy.officialRate}
                           </p>
                           <p className="mt-0.5 text-xl font-black text-[#0f291e]">
                             ৳{item.min_price_bdt} – ৳{item.max_price_bdt}
@@ -1134,7 +1239,9 @@ export default function MarketplacePage() {
                           <span className="truncate font-semibold text-[#0f4935]">
                             {item.source}
                           </span>
-                          <span className="shrink-0">{formatSyncTime(item.updated_at)}</span>
+                          <span className="shrink-0">
+                            {formatSyncTime(item.updated_at, language)}
+                          </span>
                         </div>
 
                         {isFarmer && (
@@ -1179,7 +1286,7 @@ export default function MarketplacePage() {
                 <button
                   type="button"
                   onClick={() => setIsCreateListingOpen(false)}
-                  aria-label="Close create listing form"
+                  aria-label={copy.closeCreate}
                   className="text-daichi-muted hover:text-black cursor-pointer"
                 >
                   ✕
@@ -1196,13 +1303,13 @@ export default function MarketplacePage() {
                       value={draftCrop}
                       onChange={(e) => setDraftCrop(e.target.value)}
                       className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
-                      placeholder="e.g. Organic BRRI Dhan-28 Rice"
+                      placeholder={copy.cropPlaceholder}
                     />
                   </label>
                   {draftBenchmark && (
                     <div className="flex items-center justify-between rounded-xl border border-[#c6e4d1] bg-[#e5f5e9] px-3 py-2 text-xs text-[#17452e]">
                       <span>
-                        BD Rate ({draftBenchmark.commodity_name}):{" "}
+                        {copy.bdRateLabel} ({getCommodityDisplayName(draftBenchmark)}):{" "}
                         <strong>
                           ৳{draftBenchmark.min_price_bdt}–৳{draftBenchmark.max_price_bdt}/
                           {draftBenchmark.unit}
@@ -1215,7 +1322,7 @@ export default function MarketplacePage() {
                         }
                         className="font-bold underline cursor-pointer"
                       >
-                        Use avg
+                        {copy.useAvg}
                       </button>
                     </div>
                   )}
@@ -1272,7 +1379,7 @@ export default function MarketplacePage() {
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[#0f4935] hover:underline cursor-pointer"
                     >
                       <LocateFixed className="h-3.5 w-3.5" />
-                      {detectingLocation ? "Detecting..." : copy.detectGps}
+                      {detectingLocation ? copy.detectingGps : copy.detectGps}
                     </button>
                   </div>
                   <input
@@ -1292,10 +1399,10 @@ export default function MarketplacePage() {
                     onChange={(e) => setDraftGrade(e.target.value)}
                     className="w-full rounded-warm border border-daichi-charcoal/15 bg-white px-3 py-2 text-sm"
                   >
-                    <option>Grade A+</option>
-                    <option>Grade A</option>
-                    <option>Grade B</option>
-                    <option>Grade C</option>
+                    <option value="Grade A+">Grade A+</option>
+                    <option value="Grade A">Grade A</option>
+                    <option value="Grade B">Grade B</option>
+                    <option value="Grade C">Grade C</option>
                   </select>
                 </label>
 
@@ -1304,7 +1411,7 @@ export default function MarketplacePage() {
                   disabled={submitting}
                   className="w-full bg-daichi-forest text-white py-2.5 rounded-warm font-semibold text-sm hover:bg-daichi-forest/90 transition shadow-md disabled:opacity-50 cursor-pointer"
                 >
-                  {submitting ? "Saving..." : copy.publish}
+                  {submitting ? copy.saving : copy.publish}
                 </button>
               </form>
             </section>
@@ -1344,7 +1451,7 @@ export default function MarketplacePage() {
                       {selectedListing.crop_name}
                     </h3>
                     <p className="text-xs text-[#52675b] mt-1">
-                      Asking: ৳{selectedListing.asking_price_per_kg}/kg •{" "}
+                      {copy.askingLabel} ৳{selectedListing.asking_price_per_kg}/kg •{" "}
                       {selectedListing.quantity_kg} kg
                     </p>
                   </div>
@@ -1361,12 +1468,12 @@ export default function MarketplacePage() {
                 {selectedBenchmark && (
                   <div className="rounded-2xl border border-[#c6e4d1] bg-[#e5f5e9]/75 p-3.5 text-xs text-[#17452e]">
                     <p className="font-bold">
-                      Live BD Market ({selectedBenchmark.commodity_name}): ৳
+                      {copy.liveBdMarket} ({getCommodityDisplayName(selectedBenchmark)}): ৳
                       {selectedBenchmark.min_price_bdt}–৳{selectedBenchmark.max_price_bdt}
                       /{selectedBenchmark.unit}
                     </p>
                     <p className="mt-0.5 text-[11px] text-[#40564a]">
-                      Source: {selectedBenchmark.source}
+                      {copy.sourceLabel} {selectedBenchmark.source}
                     </p>
                   </div>
                 )}
@@ -1394,7 +1501,7 @@ export default function MarketplacePage() {
                       disabled={submitting}
                       className="w-full rounded-xl bg-[#0f4935] py-3 text-sm font-semibold text-white shadow-md hover:bg-[#0b3d2c] disabled:opacity-50 cursor-pointer"
                     >
-                      {submitting ? "Submitting..." : copy.submitBid}
+                      {submitting ? copy.submittingBid : copy.submitBid}
                     </button>
                   </form>
                 )}
