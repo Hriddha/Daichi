@@ -150,6 +150,9 @@ class CropScan(Base):
 
 
 def _ensure_review_columns() -> None:
+    if engine.dialect.name != "postgresql":
+        return
+
     ddl_statements = [
         "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS image_data_url TEXT;",
         "ALTER TABLE crop_scans ADD COLUMN IF NOT EXISTS review_status VARCHAR(32) DEFAULT 'not_required';",
@@ -802,6 +805,15 @@ def _generate_llm_advice(
         return None, f"fallback: {err_msg[:120]}"
 
 
+# --- Role-Based Access Helper ---
+def _require_agronomist(current_user: User) -> None:
+    if getattr(current_user, "role", None) != "agronomist":
+        raise HTTPException(
+            status_code=403,
+            detail="Access restricted to verified Agriculture Extension Officers (Agronomists).",
+        )
+
+
 # --- Endpoints ---
 @router.post("/predict", response_model=ScanPredictionOut)
 async def predict_leaf_disease(
@@ -991,6 +1003,8 @@ def list_agronomist_review_queue(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _require_agronomist(current_user)
+
     query = db.query(CropScan).filter(CropScan.needs_agronomist_review == True)
     if status in ("pending", "verified"):
         query = query.filter(CropScan.review_status == status)
@@ -1043,6 +1057,8 @@ def resolve_review_ticket(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _require_agronomist(current_user)
+
     scan = db.query(CropScan).filter(CropScan.id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=404, detail="Scan ticket not found.")

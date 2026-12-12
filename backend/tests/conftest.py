@@ -5,9 +5,23 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-# Ensure app.database does not fail on import in environments without a local .env
+# Satisfy app.database's DATABASE_URL check without opening a real PostgreSQL connection
 os.environ.setdefault(
     "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/daichi_test"
+)
+
+import app.database as app_db
+
+# Swap the engine to in-memory SQLite BEFORE importing app.main so startup create_all()
+# never requires PostgreSQL credentials or modifies your local daichi_db.
+_bootstrap_engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+app_db.engine = _bootstrap_engine
+app_db.SessionLocal = sessionmaker(
+    autocommit=False, autoflush=False, bind=_bootstrap_engine
 )
 
 from app.database import Base, get_db
