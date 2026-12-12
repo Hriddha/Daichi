@@ -20,9 +20,13 @@ import {
   SlidersHorizontal,
   History,
   Coins,
+  Languages,
 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+type Language = "en" | "bn";
+type WeatherMode = "live" | "cyclone" | "dry_window";
 
 interface RuleAuditItem {
   rule_id: string;
@@ -111,7 +115,216 @@ interface RiskEvaluationResponse {
   recent_assessments: RiskHistoryItem[];
 }
 
-type WeatherMode = "live" | "cyclone" | "dry_window";
+const UI_COPY: Record<
+  Language,
+  {
+    loadingText: string;
+    topBadge: string;
+    pageTitle: string;
+    pageSubtitle: string;
+    langLabel: string;
+    modeLive: string;
+    modeCyclone: string;
+    modeDry: string;
+    paramsTitle: string;
+    produceLotLabel: string;
+    customSimOption: string;
+    cropNameLabel: string;
+    regionLabel: string;
+    harvestDateLabel: string;
+    evaluatingBtn: string;
+    runAuditBtn: string;
+    errEval: string;
+    errEvalFallback: string;
+    errLogExpense: string;
+    errSyncExpense: string;
+    rain72h: string;
+    peakTemp: string;
+    peakWind: string;
+    meanHumidity: string;
+    harvestInPrefix: string;
+    harvestInSuffix: string;
+    lotValueExposed: string;
+    estLossPrefix: string;
+    riskSuffix: string;
+    scheduledHarvest: string;
+    dispatchEarly: string;
+    aiActionPlan: string;
+    liveGeminiPrefix: string;
+    ruleEngineMode: string;
+    toggleTaskTitle: string;
+    syncedToLedger: string;
+    syncing: string;
+    logToLedgerPrefix: string;
+    logToLedgerSuffix: string;
+    openLedger: string;
+    auditLogTitle: string;
+    totalScoreLabel: string;
+    ptsLabel: string;
+    measuredLabel: string;
+    thresholdLabel: string;
+    dailyBreakdownTitle: string;
+    rainShort: string;
+    windShort: string;
+    rhShort: string;
+    historyTitle: string;
+    historyEmpty: string;
+    modeLabel: string;
+    exposedLabel: string;
+    riskLevels: Record<string, string>;
+    priorities: Record<string, string>;
+    weatherModes: Record<string, string>;
+  }
+> = {
+  en: {
+    loadingText:
+      "Fetching live 72-hour meteorological feed & PostgreSQL crop lots...",
+    topBadge: "Deterministic Agro-Met Engine + Grounded Gemini AI",
+    pageTitle: "AI Harvest Risk Alerts",
+    pageSubtitle:
+      "Evaluates 72-hour rainfall, wind lodging, and canopy humidity against your active harvest lots before generating tailored mitigation steps.",
+    langLabel: "Switch language",
+    modeLive: "Live 72h Forecast",
+    modeCyclone: "Simulate Squall",
+    modeDry: "Dry Window",
+    paramsTitle: "Target Harvest Lot & Region Parameters",
+    produceLotLabel: "PostgreSQL Produce Lot",
+    customSimOption: "Custom Crop / District Simulation",
+    cropNameLabel: "Crop Name",
+    regionLabel: "District / Region",
+    harvestDateLabel: "Target Harvest Date",
+    evaluatingBtn: "Evaluating...",
+    runAuditBtn: "Run Risk Audit",
+    errEval: "Could not run meteorological risk evaluation.",
+    errEvalFallback: "Evaluation failed.",
+    errLogExpense: "Could not log expense to ledger.",
+    errSyncExpense: "Failed to sync expense.",
+    rain72h: "72h Cumulative Rain",
+    peakTemp: "Peak Temp:",
+    peakWind: "Peak Wind Gusts",
+    meanHumidity: "Mean Canopy Humidity",
+    harvestInPrefix: "Harvest in ",
+    harvestInSuffix: " days",
+    lotValueExposed: "Lot Value Exposed",
+    estLossPrefix: "Est. unmitigated loss:",
+    riskSuffix: "RISK",
+    scheduledHarvest: "Scheduled Harvest:",
+    dispatchEarly: "Dispatch Early on Marketplace",
+    aiActionPlan: "AI Agrometeorologist Action Plan",
+    liveGeminiPrefix: "Live Gemini AI",
+    ruleEngineMode: "Deterministic Rule Engine Mode",
+    toggleTaskTitle: "Toggle task complete",
+    syncedToLedger: "Synced to Finance Ledger",
+    syncing: "Syncing...",
+    logToLedgerPrefix: "Log ",
+    logToLedgerSuffix: " to Ledger",
+    openLedger: "Open Finance Ledger",
+    auditLogTitle: "Deterministic Rule Engine Audit Log",
+    totalScoreLabel: "Total Score:",
+    ptsLabel: "pts",
+    measuredLabel: "Measured:",
+    thresholdLabel: "Threshold:",
+    dailyBreakdownTitle: "72-Hour Daily Weather Breakdown",
+    rainShort: "Rain:",
+    windShort: "Wind:",
+    rhShort: "RH:",
+    historyTitle: "PostgreSQL Risk Audit History",
+    historyEmpty:
+      'Click "Run Risk Audit" above to save a timestamped snapshot to PostgreSQL.',
+    modeLabel: "Mode:",
+    exposedLabel: "Exposed:",
+    riskLevels: {
+      CRITICAL: "CRITICAL",
+      HIGH: "HIGH",
+      MODERATE: "MODERATE",
+      LOW: "LOW",
+    },
+    priorities: {
+      URGENT: "URGENT",
+      RECOMMENDED: "RECOMMENDED",
+      PREVENTIVE: "PREVENTIVE",
+    },
+    weatherModes: {
+      live: "live",
+      cyclone: "cyclone",
+      dry_window: "dry_window",
+    },
+  },
+  bn: {
+    loadingText:
+      "লাইভ ৭২ ঘণ্টার আবহাওয়া তথ্য এবং ফসলের লট লোড হচ্ছে...",
+    topBadge: "নির্ধারিত কৃষি-আবহাওয়া ইঞ্জিন + যাচাইকৃত জেমিনি এআই",
+    pageTitle: "এআই ফসল ও আবহাওয়া ঝুঁকি পূর্বাভাস",
+    pageSubtitle:
+      "পরামর্শ তৈরির আগে আপনার সক্রিয় ফসলের লটের বিপরীতে ৭২ ঘণ্টার বৃষ্টিপাত, ঝড়ো হাওয়া এবং আর্দ্রতার ঝুঁকি মূল্যায়ন করে।",
+    langLabel: "ভাষা পরিবর্তন করুন",
+    modeLive: "লাইভ ৭২ ঘণ্টার পূর্বাভাস",
+    modeCyclone: "ঝড়ো হাওয়া সিমুলেশন",
+    modeDry: "শুষ্ক আবহাওয়া",
+    paramsTitle: "লক্ষ্য ফসলের লট ও অঞ্চলের তথ্য",
+    produceLotLabel: "সংরক্ষিত ফসলের লট",
+    customSimOption: "কাস্টম ফসল / জেলা সিমুলেশন",
+    cropNameLabel: "ফসলের নাম",
+    regionLabel: "জেলা / অঞ্চল",
+    harvestDateLabel: "সম্ভাব্য ফসল কাটার তারিখ",
+    evaluatingBtn: "মূল্যায়ন চলছে...",
+    runAuditBtn: "ঝুঁকি যাচাই করুন",
+    errEval: "আবহাওয়া ঝুঁকি মূল্যায়ন চালানো যায়নি।",
+    errEvalFallback: "মূল্যায়ন ব্যর্থ হয়েছে।",
+    errLogExpense: "খরচ খাতায় যোগ করা যায়নি।",
+    errSyncExpense: "খরচ সংরক্ষণ ব্যর্থ হয়েছে।",
+    rain72h: "৭২ ঘণ্টার মোট বৃষ্টিপাত",
+    peakTemp: "সর্বোচ্চ তাপমাত্রা:",
+    peakWind: "সর্বোচ্চ দমকা হাওয়া",
+    meanHumidity: "গড় আপেক্ষিক আর্দ্রতা",
+    harvestInPrefix: "ফসল কাটা বাকি ",
+    harvestInSuffix: " দিন",
+    lotValueExposed: "ঝুঁকিপূর্ণ ফসলের মূল্য",
+    estLossPrefix: "সম্ভাব্য ক্ষতি:",
+    riskSuffix: "ঝুঁকি",
+    scheduledHarvest: "নির্ধারিত ফসল কাটার তারিখ:",
+    dispatchEarly: "মার্কেটপ্লেসে দ্রুত বিক্রি করুন",
+    aiActionPlan: "এআই কৃষি আবহাওয়া পরামর্শ",
+    liveGeminiPrefix: "লাইভ জেমিনি এআই",
+    ruleEngineMode: "নির্ধারিত নিয়ম ইঞ্জিন মোড",
+    toggleTaskTitle: "কাজ সম্পন্ন হিসেবে চিহ্নিত করুন",
+    syncedToLedger: "হিসাব খাতায় সংরক্ষিত হয়েছে",
+    syncing: "সংরক্ষণ হচ্ছে...",
+    logToLedgerPrefix: "খাতায় যোগ করুন: ",
+    logToLedgerSuffix: "",
+    openLedger: "হিসাব খাতা খুলুন",
+    auditLogTitle: "নির্ধারিত নিয়ম ইঞ্জিন অডিট লগ",
+    totalScoreLabel: "মোট স্কোর:",
+    ptsLabel: "পয়েন্ট",
+    measuredLabel: "পরিমাপ:",
+    thresholdLabel: "সীমা:",
+    dailyBreakdownTitle: "৭২ ঘণ্টার দৈনিক আবহাওয়া বিবরণ",
+    rainShort: "বৃষ্টি:",
+    windShort: "বাতাস:",
+    rhShort: "আর্দ্রতা:",
+    historyTitle: "ঝুঁকি মূল্যায়নের ইতিহাস",
+    historyEmpty:
+      'ইতিহাস সংরক্ষণ করতে উপরে "ঝুঁকি যাচাই করুন" বাটনে ক্লিক করুন।',
+    modeLabel: "মোড:",
+    exposedLabel: "ঝুঁকিপূর্ণ মূল্য:",
+    riskLevels: {
+      CRITICAL: "অতি উচ্চ",
+      HIGH: "উচ্চ",
+      MODERATE: "মাঝারি",
+      LOW: "কম",
+    },
+    priorities: {
+      URGENT: "জরুরি",
+      RECOMMENDED: "প্রস্তাবিত",
+      PREVENTIVE: "সতর্কতামূলক",
+    },
+    weatherModes: {
+      live: "লাইভ",
+      cyclone: "ঝড়ো হাওয়া",
+      dry_window: "শুষ্ক আবহাওয়া",
+    },
+  },
+};
 
 function formatBDT(amount: number): string {
   return `৳${Math.round(amount).toLocaleString("en-IN")}`;
@@ -119,9 +332,11 @@ function formatBDT(amount: number): string {
 
 export default function HarvestRiskAlertsPage() {
   const [data, setData] = useState<RiskEvaluationResponse | null>(null);
-  const [lang, setLang] = useState<"en" | "bn">("en");
+  const [lang, setLang] = useState<Language>("en");
   const [weatherMode, setWeatherMode] = useState<WeatherMode>("live");
-  const [selectedListingId, setSelectedListingId] = useState<number | "custom">("custom");
+  const [selectedListingId, setSelectedListingId] = useState<number | "custom">(
+    "custom"
+  );
 
   // Custom simulation parameters (also auto-filled from selected listing)
   const [customCrop, setCustomCrop] = useState<string>("BRRI Dhan-28 Paddy");
@@ -136,10 +351,27 @@ export default function HarvestRiskAlertsPage() {
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
-  const [completedTasks, setCompletedTasks] = useState<Record<number, boolean>>({});
+  const [completedTasks, setCompletedTasks] = useState<Record<number, boolean>>(
+    {}
+  );
   const [loggingTaskIdx, setLoggingTaskIdx] = useState<number | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const initialLoadRef = useRef(false);
+
+  const t = UI_COPY[lang];
+
+  // Hydrate persisted language preference shared across pages
+  useEffect(() => {
+    const savedLang = localStorage.getItem("daichi_lang");
+    if (savedLang === "en" || savedLang === "bn") {
+      setLang(savedLang);
+    }
+  }, []);
+
+  const handleLanguageChange = (nextLang: Language) => {
+    setLang(nextLang);
+    localStorage.setItem("daichi_lang", nextLang);
+  };
 
   const loadOverview = useCallback(async () => {
     const token = localStorage.getItem("daichi_token");
@@ -207,7 +439,10 @@ export default function HarvestRiskAlertsPage() {
         bodyPayload.crop_name = customCrop.trim() || "BRRI Dhan-28 Paddy";
         bodyPayload.region = customRegion.trim() || "Bogura Sadar";
         bodyPayload.quantity_kg = Math.max(1, Number(customQtyKg) || 1000);
-        bodyPayload.asking_price_per_kg = Math.max(1, Number(customPriceKg) || 45);
+        bodyPayload.asking_price_per_kg = Math.max(
+          1,
+          Number(customPriceKg) || 45
+        );
         bodyPayload.harvest_date = customHarvestDate;
       }
 
@@ -221,17 +456,21 @@ export default function HarvestRiskAlertsPage() {
       });
 
       if (!res.ok) {
-        throw new Error("Could not run meteorological risk evaluation.");
+        throw new Error(UI_COPY[lang].errEval);
       }
 
       const updated: RiskEvaluationResponse = await res.json();
       setData(updated);
+      const localizedLevel =
+        UI_COPY[lang].riskLevels[updated.risk_level] || updated.risk_level;
       setBannerMessage(
-        `Saved Risk Assessment #${updated.assessment_id ?? "LIVE"} (${updated.risk_level} • ${updated.risk_score}/100) to PostgreSQL.`
+        lang === "bn"
+          ? `ঝুঁকি মূল্যায়ন #${updated.assessment_id ?? "LIVE"} (${localizedLevel} • ${updated.risk_score}/100) সংরক্ষিত হয়েছে।`
+          : `Saved Risk Assessment #${updated.assessment_id ?? "LIVE"} (${updated.risk_level} • ${updated.risk_score}/100) to PostgreSQL.`
       );
     } catch (err: unknown) {
       setBannerMessage(
-        err instanceof Error ? err.message : "Evaluation failed."
+        err instanceof Error ? err.message : UI_COPY[lang].errEvalFallback
       );
     } finally {
       setIsEvaluating(false);
@@ -269,27 +508,34 @@ export default function HarvestRiskAlertsPage() {
     setLoggingTaskIdx(idx);
     setBannerMessage(null);
     try {
-      const res = await fetch(`${API_BASE}/api/risk-alerts/log-mitigation-expense`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          crop_name: data.crop_name,
-          action_title: item.title_en,
-          amount_bdt: item.suggested_expense_bdt,
-        }),
-      });
+      const res = await fetch(
+        `${API_BASE}/api/risk-alerts/log-mitigation-expense`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            crop_name: data.crop_name,
+            action_title: item.title_en,
+            amount_bdt: item.suggested_expense_bdt,
+          }),
+        }
+      );
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.detail || "Could not log expense to ledger.");
+        throw new Error(json.detail || UI_COPY[lang].errLogExpense);
       }
       setCompletedTasks((prev) => ({ ...prev, [idx]: true }));
-      setBannerMessage(json.message);
+      setBannerMessage(
+        lang === "bn"
+          ? `${formatBDT(item.suggested_expense_bdt)} খরচ হিসাব খাতায় সংরক্ষিত হয়েছে।`
+          : json.message
+      );
     } catch (err: unknown) {
       setBannerMessage(
-        err instanceof Error ? err.message : "Failed to sync expense."
+        err instanceof Error ? err.message : UI_COPY[lang].errSyncExpense
       );
     } finally {
       setLoggingTaskIdx(null);
@@ -324,40 +570,38 @@ export default function HarvestRiskAlertsPage() {
 
   if (isLoading && !data) {
     return (
-      <div className="glass-panel rounded-warm-lg p-12 border border-white/80 text-center text-xs text-daichi-muted">
-        Fetching live 72-hour meteorological feed &amp; PostgreSQL crop lots...
+      <div
+        lang={lang}
+        className="glass-panel rounded-warm-lg p-12 border border-white/80 text-center text-xs text-daichi-muted"
+      >
+        {t.loadingText}
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 pb-12">
+    <div lang={lang} className="space-y-6 pb-12">
       {/* Header & Controls */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-daichi-forest/10 border border-daichi-forest/20 text-daichi-forest text-[11px] font-semibold mb-2">
             <CloudRain className="w-3.5 h-3.5" />
-            <span>Deterministic Agro-Met Engine + Grounded Gemini AI</span>
+            <span>{t.topBadge}</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-daichi-charcoal tracking-tight">
-            AI Harvest Risk Alerts{" "}
-            <span className="text-base font-medium text-daichi-muted">
-              / ফসল ও আবহাওয়া ঝুঁকি পূর্বাভাস
-            </span>
+            {t.pageTitle}
           </h1>
-          <p className="text-xs text-daichi-muted mt-1">
-            Evaluates 72-hour rainfall, wind lodging, and canopy humidity against your active harvest lots before generating bilingual mitigation steps.
-          </p>
+          <p className="text-xs text-daichi-muted mt-1">{t.pageSubtitle}</p>
         </div>
 
-        {/* Language & Weather Simulation Mode Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Weather Simulation Mode Pills & EN / বাংলা Language Switcher */}
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="bg-white/75 p-1 rounded-warm border border-daichi-charcoal/10 flex items-center gap-1">
             {(
               [
-                { id: "live", label: "Live 72h Forecast" },
-                { id: "cyclone", label: "Simulate Squall" },
-                { id: "dry_window", label: "Dry Window" },
+                { id: "live", label: t.modeLive },
+                { id: "cyclone", label: t.modeCyclone },
+                { id: "dry_window", label: t.modeDry },
               ] as const
             ).map((m) => (
               <button
@@ -375,12 +619,48 @@ export default function HarvestRiskAlertsPage() {
             ))}
           </div>
 
-          <button
-            onClick={() => setLang((prev) => (prev === "en" ? "bn" : "en"))}
-            className="px-3.5 py-2 rounded-warm bg-white/85 hover:bg-white border border-daichi-charcoal/15 text-xs font-bold text-daichi-forest shadow-xs transition cursor-pointer"
+          {/* English / Bangla Switcher */}
+          <div
+            role="group"
+            aria-label={t.langLabel}
+            className="inline-flex items-center gap-1 p-1 rounded-warm bg-white/80 border border-daichi-charcoal/15 shadow-xs"
           >
-            {lang === "en" ? "বাংলায় দেখুন" : "Switch to English"}
-          </button>
+            <Languages className="w-3.5 h-3.5 text-daichi-forest ml-1.5 mr-0.5 shrink-0" />
+            {(
+              [
+                { code: "en", label: "EN" },
+                { code: "bn", label: "বাংলা" },
+              ] as const
+            ).map((option) => {
+              const isSelected = lang === option.code;
+              return (
+                <button
+                  key={option.code}
+                  type="button"
+                  onClick={() => handleLanguageChange(option.code)}
+                  aria-pressed={isSelected}
+                  className={`relative px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    isSelected
+                      ? "text-white"
+                      : "text-daichi-muted hover:text-daichi-charcoal"
+                  }`}
+                >
+                  {isSelected && (
+                    <motion.span
+                      layoutId="riskAlertLangToggle"
+                      transition={{
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 32,
+                      }}
+                      className="absolute inset-0 bg-daichi-forest rounded-lg shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -389,7 +669,7 @@ export default function HarvestRiskAlertsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-bold text-daichi-charcoal">
             <SlidersHorizontal className="w-4 h-4 text-daichi-forest" />
-            <span>Target Harvest Lot &amp; Region Parameters</span>
+            <span>{t.paramsTitle}</span>
           </div>
           {data && (
             <span className="text-[11px] text-daichi-muted flex items-center gap-1">
@@ -402,7 +682,7 @@ export default function HarvestRiskAlertsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
           <div className="lg:col-span-2">
             <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
-              PostgreSQL Produce Lot
+              {t.produceLotLabel}
             </label>
             <select
               value={String(selectedListingId)}
@@ -411,16 +691,17 @@ export default function HarvestRiskAlertsPage() {
             >
               {data?.active_listings.map((lot) => (
                 <option key={lot.id} value={String(lot.id)}>
-                  {lot.crop_name} ({lot.quantity_kg} kg • {formatBDT(lot.total_value_bdt)}) [{lot.status}]
+                  {lot.crop_name} ({lot.quantity_kg} kg •{" "}
+                  {formatBDT(lot.total_value_bdt)}) [{lot.status}]
                 </option>
               ))}
-              <option value="custom">Custom Crop / District Simulation</option>
+              <option value="custom">{t.customSimOption}</option>
             </select>
           </div>
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
-              Crop Name
+              {t.cropNameLabel}
             </label>
             <input
               type="text"
@@ -433,7 +714,7 @@ export default function HarvestRiskAlertsPage() {
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
-              District / Region
+              {t.regionLabel}
             </label>
             <input
               type="text"
@@ -446,7 +727,7 @@ export default function HarvestRiskAlertsPage() {
 
           <div>
             <label className="block text-[10px] font-bold uppercase text-daichi-muted mb-1">
-              Target Harvest Date
+              {t.harvestDateLabel}
             </label>
             <input
               type="date"
@@ -463,8 +744,10 @@ export default function HarvestRiskAlertsPage() {
               disabled={isEvaluating}
               className="w-full bg-daichi-forest hover:bg-daichi-forest/90 text-white px-4 py-2 rounded-warm text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isEvaluating ? "animate-spin" : ""}`} />
-              <span>{isEvaluating ? "Evaluating..." : "Run Risk Audit"}</span>
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isEvaluating ? "animate-spin" : ""}`}
+              />
+              <span>{isEvaluating ? t.evaluatingBtn : t.runAuditBtn}</span>
             </button>
           </div>
         </div>
@@ -484,13 +767,13 @@ export default function HarvestRiskAlertsPage() {
             <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold text-daichi-muted">
-                  {lang === "en" ? "72h Cumulative Rain" : "৭২ ঘণ্টার মোট বৃষ্টিপাত"}
+                  {t.rain72h}
                 </p>
                 <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
                   {data.telemetry.rainfall_72h_mm.toFixed(1)} mm
                 </p>
                 <p className="text-[10px] text-daichi-muted mt-0.5">
-                  Peak Temp: {data.telemetry.max_temp_c.toFixed(1)}°C
+                  {t.peakTemp} {data.telemetry.max_temp_c.toFixed(1)}°C
                 </p>
               </div>
               <div className="w-10 h-10 rounded-warm bg-sky-500/15 text-sky-800 flex items-center justify-center">
@@ -501,7 +784,7 @@ export default function HarvestRiskAlertsPage() {
             <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold text-daichi-muted">
-                  {lang === "en" ? "Peak Wind Gusts" : "সর্বোচ্চ দমকা হাওয়া"}
+                  {t.peakWind}
                 </p>
                 <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
                   {data.telemetry.max_wind_kmh.toFixed(1)} km/h
@@ -518,13 +801,15 @@ export default function HarvestRiskAlertsPage() {
             <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold text-daichi-muted">
-                  {lang === "en" ? "Mean Canopy Humidity" : "গড় আপেক্ষিক আর্দ্রতা"}
+                  {t.meanHumidity}
                 </p>
                 <p className="text-2xl font-extrabold text-daichi-charcoal mt-0.5 tabular-nums">
                   {data.telemetry.mean_humidity_pct.toFixed(1)}%
                 </p>
                 <p className="text-[10px] text-daichi-muted mt-0.5">
-                  Harvest in {data.days_to_harvest} days
+                  {t.harvestInPrefix}
+                  {data.days_to_harvest}
+                  {t.harvestInSuffix}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-warm bg-emerald-500/15 text-daichi-forest flex items-center justify-center">
@@ -535,13 +820,13 @@ export default function HarvestRiskAlertsPage() {
             <div className="glass-panel rounded-warm-lg p-4 border border-white/80 flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-semibold text-daichi-muted">
-                  {lang === "en" ? "Lot Value Exposed" : "ঝুঁকিপূর্ণ ফসলের মূল্য"}
+                  {t.lotValueExposed}
                 </p>
                 <p className="text-2xl font-extrabold text-daichi-clay mt-0.5 tabular-nums">
                   {formatBDT(data.exposed_value_bdt)}
                 </p>
                 <p className="text-[10px] text-daichi-muted mt-0.5">
-                  Est. unmitigated loss: {formatBDT(data.at_risk_loss_bdt)}
+                  {t.estLossPrefix} {formatBDT(data.at_risk_loss_bdt)}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-warm bg-daichi-clay/15 text-daichi-clay flex items-center justify-center">
@@ -571,7 +856,8 @@ export default function HarvestRiskAlertsPage() {
                         data.risk_level
                       )}`}
                     >
-                      {data.risk_level} RISK • {data.risk_score}/100
+                      {t.riskLevels[data.risk_level] || data.risk_level}{" "}
+                      {t.riskSuffix} • {data.risk_score}/100
                     </span>
                     <span className="text-[11px] text-daichi-muted font-medium">
                       {data.telemetry.source_label}
@@ -582,8 +868,8 @@ export default function HarvestRiskAlertsPage() {
                   </h2>
                   <p className="text-xs text-daichi-muted mt-0.5">
                     {data.crop_name} ({data.quantity_kg.toLocaleString()} kg @{" "}
-                    {formatBDT(data.asking_price_per_kg)}/kg) • Scheduled Harvest:{" "}
-                    {data.harvest_date}
+                    {formatBDT(data.asking_price_per_kg)}/kg) •{" "}
+                    {t.scheduledHarvest} {data.harvest_date}
                   </p>
                 </div>
               </div>
@@ -594,7 +880,7 @@ export default function HarvestRiskAlertsPage() {
                   className="px-3.5 py-2 rounded-warm bg-daichi-forest text-white text-xs font-bold flex items-center gap-1.5 hover:bg-daichi-forest/90 transition shadow-xs"
                 >
                   <Store className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>Dispatch Early on Marketplace</span>
+                  <span>{t.dispatchEarly}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
@@ -605,16 +891,15 @@ export default function HarvestRiskAlertsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-daichi-forest">
                   <Sparkles className="w-4 h-4 text-daichi-clay" />
-                  <span>
-                    {lang === "en"
-                      ? "AI Agrometeorologist Action Plan"
-                      : "এআই কৃষি আবহাওয়া পরামর্শ"}
-                  </span>
+                  <span>{t.aiActionPlan}</span>
                 </div>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-daichi-forest/10 text-daichi-forest">
                   {data.llm_status?.startsWith("gemini_live")
-                    ? `Live Gemini AI • ${data.llm_status.replace("gemini_live ", "")}`
-                    : "Deterministic Rule Engine Mode"}
+                    ? `${t.liveGeminiPrefix} • ${data.llm_status.replace(
+                        "gemini_live ",
+                        ""
+                      )}`
+                    : t.ruleEngineMode}
                 </span>
               </div>
               <p className="text-xs md:text-sm text-daichi-charcoal leading-relaxed">
@@ -644,7 +929,7 @@ export default function HarvestRiskAlertsPage() {
                               : "bg-daichi-forest/10 text-daichi-forest"
                           }`}
                         >
-                          {item.priority}
+                          {t.priorities[item.priority] || item.priority}
                         </span>
                         <button
                           onClick={() =>
@@ -654,7 +939,7 @@ export default function HarvestRiskAlertsPage() {
                             }))
                           }
                           className="text-daichi-forest cursor-pointer"
-                          title="Toggle task complete"
+                          title={t.toggleTaskTitle}
                         >
                           {isDone ? (
                             <CheckCircle2 className="w-4 h-4" />
@@ -680,10 +965,12 @@ export default function HarvestRiskAlertsPage() {
                         <Wallet className="w-3.5 h-3.5 text-daichi-forest" />
                         <span>
                           {isDone
-                            ? "Synced to Finance Ledger"
+                            ? t.syncedToLedger
                             : loggingTaskIdx === idx
-                            ? "Syncing..."
-                            : `Log ${formatBDT(item.suggested_expense_bdt)} to Ledger`}
+                            ? t.syncing
+                            : `${t.logToLedgerPrefix}${formatBDT(
+                                item.suggested_expense_bdt
+                              )}${t.logToLedgerSuffix}`}
                         </span>
                       </button>
                     ) : (
@@ -692,7 +979,7 @@ export default function HarvestRiskAlertsPage() {
                         className="w-full py-1.5 px-3 rounded-lg bg-white border border-daichi-charcoal/10 hover:bg-daichi-bg text-daichi-forest text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
                       >
                         <Wallet className="w-3.5 h-3.5" />
-                        <span>Open Finance Ledger</span>
+                        <span>{t.openLedger}</span>
                       </Link>
                     )}
                   </div>
@@ -709,11 +996,11 @@ export default function HarvestRiskAlertsPage() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-daichi-forest" />
                   <h3 className="text-sm font-bold text-daichi-charcoal">
-                    Deterministic Rule Engine Audit Log
+                    {t.auditLogTitle}
                   </h3>
                 </div>
                 <span className="text-[11px] font-bold text-daichi-forest tabular-nums">
-                  Total Score: {data.risk_score} / 100
+                  {t.totalScoreLabel} {data.risk_score} / 100
                 </span>
               </div>
 
@@ -737,19 +1024,26 @@ export default function HarvestRiskAlertsPage() {
                         </span>
                       </div>
                       <span className="text-xs font-extrabold tabular-nums text-daichi-forest">
-                        +{rule.points_added} / {rule.max_points} pts
+                        +{rule.points_added} / {rule.max_points} {t.ptsLabel}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4 text-[11px] text-daichi-muted">
                       <span>
-                        Measured: <strong className="text-daichi-charcoal">{rule.measured_value}</strong>
+                        {t.measuredLabel}{" "}
+                        <strong className="text-daichi-charcoal">
+                          {rule.measured_value}
+                        </strong>
                       </span>
-                      <span>Threshold: {rule.threshold_label}</span>
+                      <span>
+                        {t.thresholdLabel} {rule.threshold_label}
+                      </span>
                     </div>
 
                     <p className="text-xs text-daichi-charcoal/90 leading-relaxed">
-                      {lang === "en" ? rule.impact_summary : rule.impact_summary_bn}
+                      {lang === "en"
+                        ? rule.impact_summary
+                        : rule.impact_summary_bn}
                     </p>
                   </div>
                 ))}
@@ -760,7 +1054,7 @@ export default function HarvestRiskAlertsPage() {
             <div className="lg:col-span-5 space-y-5">
               <div className="glass-panel rounded-warm-lg p-5 border border-white/80 space-y-3">
                 <h3 className="text-sm font-bold text-daichi-charcoal">
-                  72-Hour Daily Weather Breakdown
+                  {t.dailyBreakdownTitle}
                 </h3>
                 <div className="space-y-2">
                   {data.telemetry.daily_breakdown.map((day, idx) => (
@@ -768,11 +1062,28 @@ export default function HarvestRiskAlertsPage() {
                       key={idx}
                       className="p-3 rounded-warm bg-white/70 border border-white flex items-center justify-between text-xs"
                     >
-                      <span className="font-bold text-daichi-charcoal">{day.day}</span>
+                      <span className="font-bold text-daichi-charcoal">
+                        {day.day}
+                      </span>
                       <div className="flex items-center gap-3 text-[11px] tabular-nums text-daichi-muted">
-                        <span>Rain: <strong className="text-daichi-charcoal">{day.rain_mm}mm</strong></span>
-                        <span>Wind: <strong className="text-daichi-charcoal">{day.wind_kmh}km/h</strong></span>
-                        <span>RH: <strong className="text-daichi-charcoal">{day.humidity_pct}%</strong></span>
+                        <span>
+                          {t.rainShort}{" "}
+                          <strong className="text-daichi-charcoal">
+                            {day.rain_mm}mm
+                          </strong>
+                        </span>
+                        <span>
+                          {t.windShort}{" "}
+                          <strong className="text-daichi-charcoal">
+                            {day.wind_kmh}km/h
+                          </strong>
+                        </span>
+                        <span>
+                          {t.rhShort}{" "}
+                          <strong className="text-daichi-charcoal">
+                            {day.humidity_pct}%
+                          </strong>
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -783,14 +1094,12 @@ export default function HarvestRiskAlertsPage() {
                 <div className="flex items-center gap-2">
                   <History className="w-4 h-4 text-daichi-forest" />
                   <h3 className="text-sm font-bold text-daichi-charcoal">
-                    PostgreSQL Risk Audit History
+                    {t.historyTitle}
                   </h3>
                 </div>
 
                 {data.recent_assessments.length === 0 ? (
-                  <p className="text-xs text-daichi-muted">
-                    Click &ldquo;Run Risk Audit&rdquo; above to save a timestamped snapshot to PostgreSQL.
-                  </p>
+                  <p className="text-xs text-daichi-muted">{t.historyEmpty}</p>
                 ) : (
                   <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                     {data.recent_assessments.map((item) => (
@@ -803,7 +1112,11 @@ export default function HarvestRiskAlertsPage() {
                             {item.crop_name} • {item.region}
                           </p>
                           <p className="text-[10px] text-daichi-muted">
-                            Mode: {item.weather_mode} • Exposed: {formatBDT(item.exposed_value_bdt)}
+                            {t.modeLabel}{" "}
+                            {t.weatherModes[item.weather_mode] ||
+                              item.weather_mode}{" "}
+                            • {t.exposedLabel}{" "}
+                            {formatBDT(item.exposed_value_bdt)}
                           </p>
                         </div>
                         <span
@@ -811,7 +1124,8 @@ export default function HarvestRiskAlertsPage() {
                             item.risk_level
                           )}`}
                         >
-                          {item.risk_level} ({item.risk_score})
+                          {t.riskLevels[item.risk_level] || item.risk_level} (
+                          {item.risk_score})
                         </span>
                       </div>
                     ))}
